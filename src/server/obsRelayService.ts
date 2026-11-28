@@ -143,10 +143,25 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       max-width: 780px;
       margin: 0 auto;
       padding: 20px;
-      background: rgba(255, 255, 255, 0.96);
+      background: rgba(18, 21, 28, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 24px;
       box-shadow: 0 26px 64px -20px rgba(0, 0, 0, 0.6);
       overflow: hidden;
+      transform-style: preserve-3d;
+      transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1), background 220ms ease;
+    }
+    #svg-panel.card-light {
+      background: rgba(255, 255, 255, 0.96);
+      border-color: rgba(18, 21, 28, 0.10);
+    }
+    #svg-panel.mode-explode svg path,
+    #svg-panel.mode-explode svg rect,
+    #svg-panel.mode-explode svg circle {
+      transform: translateZ(18px);
+    }
+    #svg-panel.mode-explode svg text {
+      transform: translateZ(42px);
     }
     #stage.landscape #svg-panel {
       margin: 0;
@@ -160,6 +175,9 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       display: flex;
       align-items: center;
       justify-content: center;
+      background: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
     }
     #svg-mount svg {
       width: 100%;
@@ -381,25 +399,44 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
         }
       }
 
+      var svgPanelEl = document.getElementById('svg-panel');
+      var lastBuildCounter = 0;
+
       function applyState(payload) {
         if (!payload || !payload.state) return;
         var st = payload.state;
+        var view = st.view || null;
         var layout = forcedLayout || st.layout || '${defaultLayout}';
         stageEl.classList.toggle('landscape', layout === 'landscape');
         stageEl.classList.toggle('visible', Boolean(st.visible));
         standbyEl.classList.toggle('show', !st.visible && showStandby);
 
+        if (svgPanelEl) {
+          var cardLight = view && view.theme === 'light';
+          svgPanelEl.classList.toggle('card-light', Boolean(cardLight));
+          svgPanelEl.classList.toggle('mode-explode', Boolean(view && view.mode === 'explode'));
+          var scale = view && typeof view.scale === 'number' ? Math.max(0.4, Math.min(1.8, view.scale)) : 1;
+          var rx = view && (view.mode === 'tilt' || view.mode === 'explode') ? (view.rx || 0) : 0;
+          var ry = view && (view.mode === 'tilt' || view.mode === 'explode') ? (view.ry || 0) : 0;
+          svgPanelEl.style.transform =
+            rx !== 0 || ry !== 0
+              ? 'perspective(1100px) scale(' + scale + ') rotateX(' + rx + 'deg) rotateY(' + ry + 'deg)'
+              : 'scale(' + scale + ')';
+        }
+
         nameEl.textContent = (st.product && st.product.name) ? st.product.name : '';
         priceEl.textContent = (st.product && st.product.price) ? st.product.price : '';
 
-        if (st.svg !== lastSvgMarkup || st.animateBuild) {
+        var buildChanged = view && typeof view.build === 'number' && view.build !== lastBuildCounter;
+        if (buildChanged) lastBuildCounter = view.build;
+        if (st.svg !== lastSvgMarkup || st.animateBuild || buildChanged) {
           lastSvgMarkup = st.svg || '';
-          sanitizeAndMountSvg(lastSvgMarkup, Boolean(st.animateBuild));
+          sanitizeAndMountSvg(lastSvgMarkup, Boolean(st.animateBuild || buildChanged));
         }
 
         if (st.card && (st.card.a || st.card.text)) {
           partEl.textContent = st.highlight || (st.askedBy ? 'Asked by ' + st.askedBy : 'Co-Host');
-          sourceEl.textContent = st.card.source ? 'Verified · ' + st.card.source : 'Seller facts';
+          sourceEl.textContent = st.card.source ? 'Verified · ' + st.card.source : 'Seller info';
           textEl.textContent = st.card.a || st.card.text;
           cardEl.classList.add('show');
         } else {

@@ -123,6 +123,12 @@ export interface CoHostSettings {
   autoLevel?: AutoCohostLevel;
   obsWsUrl?: string;
   obsOverlaySourceName?: string;
+  f13DefaultLanguage?: F13LanguageCode;
+  f13DefaultKind?: F13DrawingKind;
+  f13IncludeLabels?: boolean;
+  f13PhotoMode?: boolean;
+  f13AnimateBuild?: boolean;
+  f13GeminiCurator?: boolean;
 }
 
 export interface BoundingBoxPct {
@@ -181,6 +187,27 @@ export interface OverlayPinnedChat {
   text: string;
 }
 
+export type OverlayViewMode = 'flat' | 'tilt' | 'explode';
+
+export interface OverlayViewConfig {
+  /** Card horizontal position as % of 1920x1080 canvas (optional). */
+  x?: number;
+  /** Card vertical position as % of 1920x1080 canvas (optional). */
+  y?: number;
+  /** Overlay scale factor 0.4–1.8. */
+  scale: number;
+  /** 3D presentation mode: Flat (crisp text), Tilt, or Explode depth planes. */
+  mode: OverlayViewMode;
+  /** X-axis 3D tilt angle in degrees. */
+  rx: number;
+  /** Y-axis 3D tilt angle in degrees. */
+  ry: number;
+  /** Overlay card dark or light theme. */
+  theme: 'dark' | 'light';
+  /** Monotonic counter incremented to replay the animated SVG build. */
+  build: number;
+}
+
 export interface OverlayStatePayload {
   visible: boolean;
   product: {
@@ -198,6 +225,7 @@ export interface OverlayStatePayload {
   layout?: StageAspect;
   animateBuild?: boolean;
   photoDataUrl?: string | null;
+  view?: OverlayViewConfig;
 }
 
 export interface LiveChatMessage {

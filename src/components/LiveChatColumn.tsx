@@ -241,11 +241,11 @@ export function LiveChatColumn({
       case 'seller':
         return 'text-amber-700 dark:text-[#FFB020] font-bold';
       case 'moderator':
-        return 'text-sky-700 dark:text-sky-400 font-semibold';
+        return 'text-[#5B6CFF] dark:text-[#8F9BFF] font-semibold';
       case 'first_time':
-        return 'text-slate-900 dark:text-slate-100 font-semibold border border-teal-500/50 dark:border-[#19E3C4]/60 rounded px-1.5 py-0.5';
+        return 'text-slate-900 dark:text-[#F4F6FA] font-semibold border border-teal-500/50 dark:border-[#19E3C4]/60 rounded px-1.5 py-0.5';
       default:
-        return 'text-slate-800 dark:text-slate-200 font-semibold';
+        return 'text-slate-800 dark:text-[#F4F6FA] font-semibold';
     }
   };
 
@@ -436,109 +436,52 @@ export function LiveChatColumn({
         <div ref={logEndRef} />
       </div>
 
-      {/* Source-Specific Bottom Dock */}
-      <div className="border-t border-slate-200/90 bg-slate-50/90 p-3 dark:border-white/10 dark:bg-black/35">
+      {/* Source Controls + Always-Visible Quick Viewer Question Input */}
+      <div className="space-y-2 border-t border-slate-200/90 bg-slate-50/90 p-3 dark:border-white/10 dark:bg-[#0B0D12]/80">
         {sourceMode === 'demo' && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="demo-chat-toggle-btn"
-                onClick={onToggleDemo}
-                className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-colors cursor-pointer ${
-                  isDemoRunning
-                    ? 'bg-rose-600 text-white dark:bg-[#FF4D5E]'
-                    : 'bg-teal-600 text-white hover:bg-teal-700 dark:bg-[#19E3C4] dark:text-slate-950 dark:hover:opacity-90'
-                }`}
-              >
-                {isDemoRunning ? (
-                  <>
-                    <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                    <span>Stop Demo Feed</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                    <span>Run Demo Chat</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                data-testid="demo-chat-next-btn"
-                disabled={isEvaluating}
-                onClick={onSendNextDemo}
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10 cursor-pointer"
-              >
-                <span>+1 Msg</span>
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {isEvaluating ? 'Gemini evaluating message…' : 'Click any message to load it into Co-Host.'}
-            </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="demo-chat-toggle-btn"
+              onClick={onToggleDemo}
+              className={`inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-colors cursor-pointer ${
+                isDemoRunning
+                  ? 'bg-rose-600 text-white dark:bg-[#FF5A6A]'
+                  : 'bg-teal-600 text-white hover:bg-teal-700 dark:bg-[#19E3C4] dark:text-[#0B0D12] dark:hover:opacity-90'
+              }`}
+            >
+              {isDemoRunning ? (
+                <>
+                  <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <span>Stop Demo</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <span>Run Demo Chat</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="demo-chat-next-btn"
+              disabled={isEvaluating}
+              onClick={onSendNextDemo}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-white/12 dark:bg-[#1A1E27] dark:text-white dark:hover:bg-white/10 cursor-pointer"
+            >
+              <span>+1 Msg</span>
+            </button>
           </div>
         )}
 
-        {sourceMode === 'paste' && (
-          <form onSubmit={(e) => void handlePasteSubmit(e)} className="space-y-2">
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                aria-label="Viewer username"
-                value={pasteUser}
-                onChange={(e) => setPasteUser(e.target.value)}
-                maxLength={APP_CONFIG.security.maxViewerNameLength}
-                placeholder="@viewer"
-                className="min-h-[34px] w-28 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 dark:border-white/10 dark:bg-black/50 dark:text-white"
-              />
-              <select
-                aria-label="Viewer message language"
-                value={pasteLang}
-                onChange={(e) => setPasteLang(e.target.value as SupportedLang)}
-                className="min-h-[34px] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800 dark:border-white/10 dark:bg-black/50 dark:text-slate-200"
-              >
-                {APP_CONFIG.languages.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.code.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-              <span className="ml-auto font-mono-tabular text-[10px] text-slate-500">
-                {pasteText.length}/{APP_CONFIG.security.maxMessageLength}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                data-testid="paste-chat-input"
-                aria-label="Paste or type viewer chat message"
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-                maxLength={APP_CONFIG.security.maxMessageLength}
-                placeholder="Paste viewer question…"
-                className="min-h-[38px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 dark:border-white/10 dark:bg-black/50 dark:text-white"
-              />
-              <button
-                type="submit"
-                data-testid="paste-chat-send-btn"
-                disabled={!pasteText.trim() || isEvaluating}
-                aria-label="Send viewer message"
-                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-40 dark:bg-[#19E3C4] dark:text-slate-950 dark:hover:opacity-90 cursor-pointer"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          </form>
-        )}
-
         {sourceMode === 'youtube' && (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {ytConfigured === false ? (
               <div
                 data-testid="youtube-key-missing"
                 className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-[#FFB020]/30 dark:bg-[#FFB020]/10 dark:text-[#FFB020]"
               >
-                Add <span className="font-mono-tabular font-bold">YOUTUBE_API_KEY</span> in AI Studio secrets to connect YouTube Live Chat.
+                Add <span className="font-mono-tabular font-bold">YOUTUBE_API_KEY</span> in secrets to connect YouTube Live Chat.
               </div>
             ) : (
               <>
@@ -549,24 +492,79 @@ export function LiveChatColumn({
                     value={ytVideoId}
                     onChange={(e) => setYtVideoId(e.target.value)}
                     placeholder="YouTube Live video ID or URL"
-                    className="min-h-[36px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 dark:border-white/10 dark:bg-black/50 dark:text-white"
+                    className="min-h-[34px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 dark:border-white/10 dark:bg-[#12151C] dark:text-white"
                   />
                   <button
                     type="button"
                     onClick={handleToggleYouTubePoll}
-                    className={`min-h-[36px] shrink-0 rounded-xl px-3 text-xs font-bold cursor-pointer ${
+                    className={`min-h-[34px] shrink-0 rounded-xl px-3 text-xs font-bold cursor-pointer ${
                       ytPolling
-                        ? 'bg-rose-600 text-white dark:bg-[#FF4D5E]'
-                        : 'bg-teal-600 text-white hover:bg-teal-700 dark:bg-[#19E3C4] dark:text-slate-950 dark:hover:opacity-90'
+                        ? 'bg-rose-600 text-white dark:bg-[#FF5A6A]'
+                        : 'bg-teal-600 text-white hover:bg-teal-700 dark:bg-[#19E3C4] dark:text-[#0B0D12] dark:hover:opacity-90'
                     }`}
                   >
                     {ytPolling ? 'Stop' : 'Connect'}
                   </button>
                 </div>
-                {ytStatus && <p className="text-[11px] text-slate-500 dark:text-slate-400">{ytStatus}</p>}
+                {ytStatus && <p className="text-[11px] text-slate-500 dark:text-[#9AA3B2]">{ytStatus}</p>}
               </>
             )}
           </div>
+        )}
+
+        {/* Always-Visible Quick Viewer Question Bar (instant testing in Demo & Paste) */}
+        {sourceMode !== 'youtube' && (
+          <form onSubmit={(e) => void handlePasteSubmit(e)} className="space-y-1.5">
+            {sourceMode === 'paste' && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  aria-label="Viewer username"
+                  value={pasteUser}
+                  onChange={(e) => setPasteUser(e.target.value)}
+                  maxLength={APP_CONFIG.security.maxViewerNameLength}
+                  placeholder="@viewer"
+                  className="min-h-[30px] w-24 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 placeholder:text-slate-400 dark:border-white/10 dark:bg-[#12151C] dark:text-white"
+                />
+                <select
+                  aria-label="Viewer message language"
+                  value={pasteLang}
+                  onChange={(e) => setPasteLang(e.target.value as SupportedLang)}
+                  className="min-h-[30px] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800 dark:border-white/10 dark:bg-[#12151C] dark:text-slate-200"
+                >
+                  {APP_CONFIG.languages.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.code.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+                <span className="ml-auto font-mono-tabular text-[10px] text-slate-500">
+                  {pasteText.length}/{APP_CONFIG.security.maxMessageLength}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                data-testid="paste-chat-input"
+                aria-label="Type a viewer question"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                maxLength={APP_CONFIG.security.maxMessageLength}
+                placeholder={isEvaluating ? 'Gemini evaluating…' : 'Ask a viewer question…'}
+                className="min-h-[36px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none dark:border-white/12 dark:bg-[#12151C] dark:text-white dark:focus:border-[#19E3C4]"
+              />
+              <button
+                type="submit"
+                data-testid="paste-chat-send-btn"
+                disabled={!pasteText.trim() || isEvaluating}
+                aria-label="Send viewer message"
+                className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-40 dark:bg-[#19E3C4] dark:text-[#0B0D12] dark:hover:opacity-90 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </section>

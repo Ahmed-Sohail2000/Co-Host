@@ -82,7 +82,8 @@ export function ShowTray({
     >
       {products.map((prod, idx) => {
         const isPinned = prod.id === activeProductId;
-        const svg = prod.svgs[activeLang] || prod.svgs.en || Object.values(prod.svgs)[0];
+        const svgs = prod?.svgs && typeof prod.svgs === 'object' ? prod.svgs : {};
+        const svg = svgs[activeLang] || svgs.en || Object.values(svgs)[0];
         const status =
           prod.drawStatus === 'drawing'
             ? 'drawing'
@@ -218,11 +219,12 @@ export function ShowTray({
               Drag cards to reorder
             </span>
           </div>
-          <div className="flex items-center gap-3 font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-3 font-mono-tabular text-[11px] text-slate-500 dark:text-[#9AA3B2]">
             <span>1–9 Pin</span>
+            <span>3 3D</span>
+            <span>B Build</span>
+            <span>T Card</span>
             <span>Space Overlay</span>
-            <span>A Animate</span>
-            <span>M Move</span>
             <button
               type="button"
               data-testid="tray-hotkeys-btn"

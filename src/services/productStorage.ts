@@ -20,10 +20,73 @@ import { logFunctionCall } from '../utils/logger';
 import { validateServerBaseUrl } from './chatSecurity';
 
 /**
+ * Normalize a single parsed storage entry into a valid `Product` object so
+ * legacy or partially-saved localStorage items never crash rendering.
+ *
+ * @param raw - Unknown parsed JSON entry.
+ * @param index - Array index used for fallback IDs.
+ * @returns Validated `Product` or `null` if completely unusable.
+ */
+function normalizeStoredProduct(raw: unknown, index: number): Product | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `product-${index + 1}`;
+  const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Untitled product';
+  const price = typeof obj.price === 'string' && obj.price.trim() ? obj.price.trim() : '€0';
+  const buyLink = typeof obj.buyLink === 'string' ? obj.buyLink : '';
+
+  const facts: string[] = Array.isArray(obj.facts)
+    ? obj.facts.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+    : typeof obj.facts === 'string' && obj.facts.trim()
+      ? [obj.facts.trim()]
+      : [];
+
+  const svgs: Record<string, string | undefined> = {};
+  if (obj.svgs && typeof obj.svgs === 'object' && !Array.isArray(obj.svgs)) {
+    for (const [langKey, svgVal] of Object.entries(obj.svgs as Record<string, unknown>)) {
+      if (typeof svgVal === 'string' && svgVal.trim()) {
+        svgs[langKey] = svgVal;
+      }
+    }
+  }
+
+  const drawStatus =
+    obj.drawStatus === 'ready' ||
+    obj.drawStatus === 'drawing' ||
+    obj.drawStatus === 'failed' ||
+    obj.drawStatus === 'none'
+      ? obj.drawStatus
+      : Object.keys(svgs).length > 0
+        ? 'ready'
+        : 'none';
+
+  return {
+    id,
+    name,
+    price,
+    buyLink,
+    facts,
+    sku: typeof obj.sku === 'string' ? obj.sku : undefined,
+    stockQty: typeof obj.stockQty === 'number' && Number.isFinite(obj.stockQty) ? obj.stockQty : undefined,
+    category: typeof obj.category === 'string' ? obj.category : undefined,
+    photoDataUrl: typeof obj.photoDataUrl === 'string' ? obj.photoDataUrl : undefined,
+    generatedPhotoDataUrl:
+      typeof obj.generatedPhotoDataUrl === 'string' ? obj.generatedPhotoDataUrl : undefined,
+    curatedPrompt: typeof obj.curatedPrompt === 'string' ? obj.curatedPrompt : undefined,
+    webSources: Array.isArray(obj.webSources)
+      ? obj.webSources.filter((s): s is string => typeof s === 'string')
+      : undefined,
+    svgId: typeof obj.svgId === 'string' ? obj.svgId : undefined,
+    drawStatus,
+    svgs,
+  };
+}
+
+/**
  * Load stored products from `localStorage`, falling back to the 3 seeded
  * products when no valid catalog exists yet.
  *
- * @returns Array of `Product` entries.
+ * @returns Array of normalized `Product` entries.
  */
 export function loadProducts(): Product[] {
   logFunctionCall('loadProducts');
@@ -40,7 +103,15 @@ export function loadProducts(): Product[] {
       saveProducts(seeded);
       return seeded;
     }
-    return parsed as Product[];
+    const normalized = parsed
+      .map((item, idx) => normalizeStoredProduct(item, idx))
+      .filter((item): item is Product => item !== null);
+    if (normalized.length === 0) {
+      const seeded = createSeedProducts();
+      saveProducts(seeded);
+      return seeded;
+    }
+    return normalized;
   } catch {
     return createSeedProducts();
   }
@@ -75,6 +146,12 @@ export function loadSettings(): CoHostSettings {
     autoLevel: 'assist',
     obsWsUrl: APP_CONFIG.obsWebSocket.defaultUrl,
     obsOverlaySourceName: APP_CONFIG.obsWebSocket.defaultOverlaySourceName,
+    f13DefaultLanguage: 'en',
+    f13DefaultKind: 'diagram',
+    f13IncludeLabels: true,
+    f13PhotoMode: false,
+    f13AnimateBuild: true,
+    f13GeminiCurator: true,
   };
   try {
     const raw = window.localStorage.getItem(APP_CONFIG.storageKeys.settings);
@@ -90,7 +167,7 @@ export function loadSettings(): CoHostSettings {
         serverBaseUrl = defaults.serverBaseUrl;
       }
     }
-    const theme = parsed.theme === 'dark' ? 'dark' : 'light';
+    const theme = parsed.theme === 'light' ? 'light' : 'dark';
     const showChat = parsed.showChat === false ? false : true;
     const stageAspect = parsed.stageAspect === 'landscape' ? 'landscape' : 'vertical';
     const autoLevel =
@@ -103,6 +180,21 @@ export function loadSettings(): CoHostSettings {
       typeof parsed.obsOverlaySourceName === 'string' && parsed.obsOverlaySourceName.trim()
         ? parsed.obsOverlaySourceName.trim().slice(0, 80)
         : defaults.obsOverlaySourceName;
+    const f13DefaultLanguage =
+      typeof parsed.f13DefaultLanguage === 'string' &&
+      APP_CONFIG.f13Languages.some((l) => l.code === parsed.f13DefaultLanguage)
+        ? parsed.f13DefaultLanguage
+        : 'en';
+    const f13DefaultKind =
+      parsed.f13DefaultKind === 'drawing' ||
+      parsed.f13DefaultKind === 'chart' ||
+      parsed.f13DefaultKind === 'map'
+        ? parsed.f13DefaultKind
+        : 'diagram';
+    const f13IncludeLabels = parsed.f13IncludeLabels === false ? false : true;
+    const f13PhotoMode = parsed.f13PhotoMode === true;
+    const f13AnimateBuild = parsed.f13AnimateBuild === false ? false : true;
+    const f13GeminiCurator = parsed.f13GeminiCurator === false ? false : true;
 
     return {
       serverBaseUrl,
@@ -112,6 +204,12 @@ export function loadSettings(): CoHostSettings {
       autoLevel,
       obsWsUrl,
       obsOverlaySourceName,
+      f13DefaultLanguage,
+      f13DefaultKind,
+      f13IncludeLabels,
+      f13PhotoMode,
+      f13AnimateBuild,
+      f13GeminiCurator,
     };
   } catch {
     return defaults;
@@ -129,6 +227,9 @@ export function saveSettings(settings: CoHostSettings): void {
     theme: settings.theme,
     stageAspect: settings.stageAspect ?? 'vertical',
     autoLevel: settings.autoLevel ?? 'assist',
+    f13DefaultLanguage: settings.f13DefaultLanguage ?? 'en',
+    f13DefaultKind: settings.f13DefaultKind ?? 'diagram',
+    f13PhotoMode: Boolean(settings.f13PhotoMode),
   });
   try {
     window.localStorage.setItem(APP_CONFIG.storageKeys.settings, JSON.stringify(settings));

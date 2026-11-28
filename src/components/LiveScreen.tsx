@@ -2,17 +2,18 @@
  * Live Broadcast Studio Screen for Co-Host
  *
  * Feature Overview:
- * Implements the 3-column desktop broadcast workspace + bottom Show Tray
+ * Implements the 3-column desktop broadcast control room + bottom Show Tray
  * modeled after vertical live-shopping studios:
  * - Desktop (>= 1100px):
- *   `[ Chat (320px) ] | [ Stage Preview 9:16 or 16:9 (1fr) ] | [ Co-Host (360px) ]`
+ *   `[ Live Chat (320px) ] | [ Stage Preview 9:16 or 16:9 (1fr) ] | [ Co-Host Studio (360px) ]`
  *   anchored above the horizontal drag-to-reorder `ShowTray`.
  * - Mobile / Tablet (< 1100px):
  *   Stacks cleanly as `Stage Preview -> Co-Host -> Chat`, with `ShowTray`
  *   available as a tactile slide-up bottom sheet.
  *
  * Use Cases:
- * - Running an entire live-shopping stream from a single zero-clutter console.
+ * - Running Live Chat, Auto Mode, Web Scrape → SVG, and Voice Description
+ *   Explanation seamlessly from one unified workspace.
  */
 
 import type { MutableRefObject } from 'react';
@@ -25,6 +26,7 @@ import type {
   LiveChatMessage,
   OverlayCardPayload,
   OverlayPinnedChat,
+  OverlayViewConfig,
   Product,
   SceneGraph,
   SceneLabel,
@@ -46,22 +48,27 @@ interface LiveScreenProps {
   activeCard: OverlayCardPayload | null;
   pinnedChat: OverlayPinnedChat | null;
   partLabels: SceneLabel[];
+  theme: 'light' | 'dark';
   stageAspect: StageAspect;
   serverBaseUrl: string;
   localServerReachable: boolean;
   obsConnected: boolean;
   movePartsMode: boolean;
   animateBuildKey: number;
+  overlayView: OverlayViewConfig;
+  activePartnerTag: string | null;
   // Chat props
   chatMessages: LiveChatMessage[];
   selectedMessageId: string | null;
   isDemoRunning: boolean;
   isEvaluatingChat: boolean;
-  // Co-Host Composer & Auto props
+  // Co-Host Composer, Voice, Scrape→SVG & Auto props
   autoLevel: AutoCohostLevel;
   draft: ChatDraftAnswer | null;
   autoSendSecondsLeft: number | null;
   isScrapingTavily: boolean;
+  isGeneratingSvgFromScrape: boolean;
+  scrapeStageLabel: string | null;
   isSpeaking: boolean;
   isTourRunning: boolean;
   // Camera Co-Host props
@@ -75,6 +82,7 @@ interface LiveScreenProps {
   // Show Tray stats
   questionCountsByProduct: Record<string, number>;
   // Handlers
+  onChangeLang: (lang: SupportedLang) => void;
   onSelectMessage: (msg: LiveChatMessage) => void;
   onQuickAnswerMessage: (msg: LiveChatMessage) => void;
   onPinChatToStream: (msg: LiveChatMessage) => void;
@@ -91,6 +99,8 @@ interface LiveScreenProps {
   onToggleStageAspect: (next: StageAspect) => void;
   onToggleMoveParts: () => void;
   onReplayAnimateBuild: () => void;
+  onUpdateOverlayView: (patch: Partial<OverlayViewConfig>) => void;
+  onResetOverlayView: () => void;
   onShowOverlay: () => void;
   onHideOverlay: () => void;
   onShowBuyLink: () => void;
@@ -105,8 +115,10 @@ interface LiveScreenProps {
   onUpdateDraft: (next: ChatDraftAnswer) => void;
   onShowComposerOnStream: () => void;
   onSpeakComposer: () => void;
+  onSpeakCustomVoice: (text: string, lang: SupportedLang) => void;
   onSkipComposer: () => void;
   onScrapeTavily: () => void;
+  onScrapeAndGenerateSvg: (query: string) => void;
   onToggleAudioTour: () => void;
   onToggleCameraAi: () => void;
   onAcceptSwitchProduct: (productId: string) => void;
@@ -129,7 +141,7 @@ export function LiveScreen(props: LiveScreenProps) {
   return (
     <div className="flex flex-col gap-3 min-[1100px]:h-[calc(100vh-24px)] min-[1100px]:min-h-[700px]">
       {/* Main 3-Column Broadcast Grid on Desktop; Stage -> Co-Host -> Chat on Mobile */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 min-[1100px]:grid-cols-[320px_minmax(0,1fr)_360px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 min-[1100px]:grid-cols-[320px_minmax(0,1fr)_368px]">
         {/* Column 1 on Desktop (Order 3 on Mobile): Live Chat */}
         <div className="order-3 min-h-[460px] min-[1100px]:order-1 min-[1100px]:min-h-0">
           <LiveChatColumn
@@ -158,6 +170,7 @@ export function LiveScreen(props: LiveScreenProps) {
             activeCard={props.activeCard}
             pinnedChat={props.pinnedChat}
             recentChat={props.chatMessages}
+            theme={props.theme}
             aspect={props.stageAspect}
             serverBaseUrl={props.serverBaseUrl}
             localServerReachable={props.localServerReachable}
@@ -165,10 +178,14 @@ export function LiveScreen(props: LiveScreenProps) {
             isSpeaking={props.isSpeaking}
             movePartsMode={props.movePartsMode}
             animateBuildKey={props.animateBuildKey}
+            overlayView={props.overlayView}
+            activePartnerTag={props.activePartnerTag}
             captureFrameRef={props.captureFrameRef}
             onToggleAspect={props.onToggleStageAspect}
             onToggleMoveParts={props.onToggleMoveParts}
             onReplayAnimateBuild={props.onReplayAnimateBuild}
+            onUpdateOverlayView={props.onUpdateOverlayView}
+            onResetOverlayView={props.onResetOverlayView}
             onShowOverlay={props.onShowOverlay}
             onHideOverlay={props.onHideOverlay}
             onShowBuyLink={props.onShowBuyLink}
@@ -187,11 +204,14 @@ export function LiveScreen(props: LiveScreenProps) {
             products={props.products}
             partLabels={props.partLabels}
             activeHighlight={props.activeHighlight}
+            activeLang={props.activeLang}
             autoLevel={props.autoLevel}
             selectedMessage={selectedMessage}
             draft={props.draft}
             autoSendSecondsLeft={props.autoSendSecondsLeft}
             isScrapingTavily={props.isScrapingTavily}
+            isGeneratingSvgFromScrape={props.isGeneratingSvgFromScrape}
+            scrapeStageLabel={props.scrapeStageLabel}
             isSpeaking={props.isSpeaking}
             isTourRunning={props.isTourRunning}
             cameraAiOn={props.cameraAiOn}
@@ -200,14 +220,17 @@ export function LiveScreen(props: LiveScreenProps) {
             cameraReading={props.cameraReading}
             suggestedSwitchProduct={props.suggestedSwitchProduct}
             autoPinSecondsLeft={props.autoPinSecondsLeft}
+            onChangeLang={props.onChangeLang}
             onChangeAutoLevel={props.onChangeAutoLevel}
             onCancelAutoSend={props.onCancelAutoSend}
             onUpdateDraft={props.onUpdateDraft}
             onShowComposerOnStream={props.onShowComposerOnStream}
             onSpeakComposer={props.onSpeakComposer}
+            onSpeakCustomVoice={props.onSpeakCustomVoice}
             onSkipComposer={props.onSkipComposer}
             onHighlightPartChip={props.onTapSvgLabel}
             onScrapeTavily={props.onScrapeTavily}
+            onScrapeAndGenerateSvg={props.onScrapeAndGenerateSvg}
             onToggleAudioTour={props.onToggleAudioTour}
             onToggleCameraAi={props.onToggleCameraAi}
             onAcceptSwitchProduct={props.onAcceptSwitchProduct}

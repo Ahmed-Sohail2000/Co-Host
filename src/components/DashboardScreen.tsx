@@ -166,6 +166,7 @@ export function DashboardScreen({
   const [rightPanelTab, setRightPanelTab] = useState<'mix' | 'f13'>('mix');
   const [dbTab, setDbTab] = useState<'inventory' | 'schema' | 'rows'>('inventory');
   const [syncingInv, setSyncingInv] = useState(false);
+  const [queryMs, setQueryMs] = useState<number | null>(null);
 
   const [chartSvg, setChartSvg] = useState('');
   const [isDrawingChart, setIsDrawingChart] = useState(false);
@@ -174,12 +175,14 @@ export function DashboardScreen({
   const chartHostRef = useRef<HTMLDivElement | null>(null);
 
   const pollAll = useCallback(async () => {
+    const t0 = performance.now();
     try {
       const [statsRes, chOverview, partners] = await Promise.all([
         fetchStatsWithFallback(serverBaseUrl),
         fetchClickHouseOverviewClient().catch(() => null),
         fetchPartnerStatus(serverBaseUrl).catch(() => null),
       ]);
+      setQueryMs(Math.max(1, Math.round(performance.now() - t0)));
       setServerRows(statsRes.rows);
       setDataSource(statsRes.source);
       if (chOverview) setOverview(chOverview);
@@ -528,6 +531,17 @@ export function DashboardScreen({
               })}
             </div>
           )}
+
+          {/* ClickHouse Live Query Speed Footer */}
+          <div className="mt-4 flex items-center justify-between border-t border-slate-200/80 pt-2.5 text-[11px] text-slate-500 dark:border-white/8 dark:text-[#9AA3B2]">
+            <span>Powered by ClickHouse Cloud</span>
+            <span
+              data-testid="clickhouse-query-ms"
+              className="font-mono-tabular font-semibold text-teal-700 dark:text-[#19E3C4]"
+            >
+              {queryMs !== null ? `query ${queryMs} ms` : 'query — ms'}
+            </span>
+          </div>
         </section>
 
         {/* Event Mix Donut / F13 SVG Chart */}

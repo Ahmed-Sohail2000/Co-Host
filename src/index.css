@@ -3,26 +3,31 @@
 
 @layer base {
   :root {
-    --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
-    --font-sans: 'Public Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Inter Tight', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     --cohost-teal: #0D9488;
     --cohost-teal-bright: #19E3C4;
-    --cohost-amber: #D97706;
-    --cohost-red: #E11D48;
-    --cohost-canvas: #F6F8FB;
+    --cohost-amber: #FFB020;
+    --cohost-coral: #FF5A6A;
+    --cohost-indigo: #5B6CFF;
+    --cohost-canvas: #F6F7F9;
     --cohost-surface: #FFFFFF;
-    --cohost-border: rgba(15, 23, 42, 0.08);
-    --cohost-ink: #0F172A;
+    --cohost-surface-2: #EEF0F4;
+    --cohost-border: rgba(18, 21, 28, 0.09);
+    --cohost-ink: #12151C;
   }
 
   .dark {
     --cohost-teal: #19E3C4;
+    --cohost-teal-bright: #19E3C4;
     --cohost-amber: #FFB020;
-    --cohost-red: #FF4D5E;
-    --cohost-canvas: #07090E;
-    --cohost-surface: #0F141E;
-    --cohost-border: rgba(255, 255, 255, 0.09);
+    --cohost-coral: #FF5A6A;
+    --cohost-indigo: #5B6CFF;
+    --cohost-canvas: #0B0D12;
+    --cohost-surface: #12151C;
+    --cohost-surface-2: #1A1E27;
+    --cohost-border: rgba(255, 255, 255, 0.08);
     --cohost-ink: #F1F5F9;
   }
 
@@ -68,14 +73,14 @@
   }
 }
 
-/* Editorial Daylight Surfaces (Light default, Dark override under .dark) */
+/* Broadcast Control Room Glass Surfaces (Stitch Dark default + Clean Light variant) */
 .cohost-glass {
-  background-color: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(18, 21, 28, 0.08);
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 6px rgba(18, 21, 28, 0.04), 0 12px 32px -16px rgba(18, 21, 28, 0.1);
   transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -83,32 +88,31 @@
 }
 
 .dark .cohost-glass {
-  background-color: rgba(13, 17, 26, 0.82);
-  border-color: rgba(255, 255, 255, 0.09);
-  box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.55);
+  background-color: rgba(18, 21, 28, 0.78);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 16px 40px -18px rgba(0, 0, 0, 0.65);
 }
 
 .cohost-glass-solid {
   background-color: #FFFFFF;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(15, 23, 42, 0.1);
+  border: 1px solid rgba(18, 21, 28, 0.1);
   border-radius: 16px;
-  box-shadow: 0 10px 32px -12px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 14px 38px -14px rgba(18, 21, 28, 0.16);
 }
 
 .dark .cohost-glass-solid {
-  background-color: rgba(15, 19, 28, 0.96);
-  border-color: rgba(255, 255, 255, 0.11);
-  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.72);
+  background-color: rgba(18, 21, 28, 0.96);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.78);
 }
 
-/* Video-stage broadcast glass always stays dark over live camera feed for 4.5:1+ contrast */
 .cohost-stage-glass {
-  background-color: rgba(11, 15, 23, 0.78);
+  background-color: rgba(18, 21, 28, 0.78);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 14px;
 }
 
@@ -120,16 +124,81 @@
 
 .cohost-card-lift:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 12px 28px -14px rgba(18, 21, 28, 0.14);
 }
 
 .dark .cohost-card-lift:hover {
-  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.72);
 }
 
 .cohost-chat-fade {
   mask-image: linear-gradient(to bottom, transparent 0%, black 22%, black 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 22%, black 100%);
+}
+
+/* 3D Perspective Stage & Exploded Vector Depth Planes */
+.cohost-3d-stage {
+  transform-style: preserve-3d;
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cohost-3d-explode svg {
+  overflow: visible;
+  transform-style: preserve-3d;
+}
+
+.cohost-3d-explode svg rect,
+.cohost-3d-explode svg circle,
+.cohost-3d-explode svg ellipse {
+  transform: translateZ(10px);
+  filter: drop-shadow(0 6px 10px rgba(11, 13, 18, 0.18));
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cohost-3d-explode svg path,
+.cohost-3d-explode svg polygon {
+  transform: translateZ(22px);
+  filter: drop-shadow(0 10px 14px rgba(11, 13, 18, 0.22));
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cohost-3d-explode svg line,
+.cohost-3d-explode svg polyline,
+.cohost-3d-explode svg text {
+  transform: translateZ(38px);
+  filter: drop-shadow(0 8px 10px rgba(25, 227, 196, 0.22));
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Keycap micro-badge for hotkeys (JetBrains Mono) */
+.cohost-kbd {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(18, 21, 28, 0.14);
+  background: rgba(18, 21, 28, 0.05);
+}
+
+.dark .cohost-kbd {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* Gradium live speech waveform animation */
+@keyframes cohostWavePulse {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.cohost-wave-bar {
+  transform-origin: center;
+  animation: cohostWavePulse 0.72s ease-in-out infinite;
 }
 
 @keyframes cohostRingPulse {
@@ -175,6 +244,57 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+@keyframes cohostSignalFlow {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(260%);
+    opacity: 0;
+  }
+}
+
+.cohost-signal-dot {
+  animation: cohostSignalFlow 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes cohostDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes cohostTabFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cohost-drawer-enter {
+  animation: cohostDrawerSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cohost-tab-enter {
+  animation: cohostTabFadeUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .cohost-spotlight-ring {

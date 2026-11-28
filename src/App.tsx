@@ -42,6 +42,7 @@ import {
 } from './services/chatQueueLogic';
 import { cleanText, quickGuard, ViewerRateLimiter } from './services/chatSecurity';
 import {
+  curateF13PromptClient,
   evaluateChatMessage,
   explainSvgLabel,
   generateAudioDescriptionTour,
@@ -49,7 +50,6 @@ import {
   watchCameraFrame,
 } from './services/geminiApiClient';
 import {
-  checkServerConnection,
   getCachedDrawing,
   pushOverlayState,
 } from './services/localServerClient';
@@ -81,6 +81,8 @@ import type {
   ObsWebSocketStatus,
   OverlayCardPayload,
   OverlayPinnedChat,
+  OverlayViewConfig,
+  OverlayViewMode,
   Product,
   SceneGraph,
   SceneLabel,
@@ -90,6 +92,15 @@ import type {
   ToastItem,
 } from './types/cohost';
 import { logFunctionCall } from './utils/logger';
+
+const DEFAULT_OVERLAY_VIEW: OverlayViewConfig = {
+  scale: 1,
+  mode: 'flat',
+  rx: 0,
+  ry: 0,
+  theme: 'dark',
+  build: 1,
+};
 
 /**
  * Format short HH:MM:SS timestamp for live chat rows.
@@ -113,7 +124,8 @@ function formatShortTime(): string {
  * @returns Sanitized SVG string or empty string.
  */
 function resolveProductSvg(product: Product, lang: SupportedLang): string {
-  return product.svgs[lang] || product.svgs.en || Object.values(product.svgs)[0] || '';
+  const svgs = product?.svgs && typeof product.svgs === 'object' ? product.svgs : {};
+  return svgs[lang] || svgs.en || Object.values(svgs)[0] || '';
 }
 
 /**
@@ -163,11 +175,13 @@ export default function App() {
   const [isHotkeysOpen, setIsHotkeysOpen] = useState(false);
   const [movePartsMode, setMovePartsMode] = useState(false);
   const [animateBuildKey, setAnimateBuildKey] = useState(1);
+  const [overlayView, setOverlayView] = useState<OverlayViewConfig>(DEFAULT_OVERLAY_VIEW);
+  const [activePartnerTag, setActivePartnerTag] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const stageAspect: StageAspect = settings.stageAspect ?? 'vertical';
   const autoLevel: AutoCohostLevel = settings.autoLevel ?? 'assist';
-  const currentTheme: 'light' | 'dark' = settings.theme === 'dark' ? 'dark' : 'light';
+  const currentTheme: 'light' | 'dark' = settings.theme === 'light' ? 'light' : 'dark';
   const obsOverlaySourceName =
     settings.obsOverlaySourceName ?? APP_CONFIG.obsWebSocket.defaultOverlaySourceName;
 
@@ -204,8 +218,11 @@ export default function App() {
   const [isEvaluatingChat, setIsEvaluatingChat] = useState(false);
   const [isDemoRunning, setIsDemoRunning] = useState(false);
   const [isScrapingTavily, setIsScrapingTavily] = useState(false);
+  const [isGeneratingSvgFromScrape, setIsGeneratingSvgFromScrape] = useState(false);
+  const [scrapeStageLabel, setScrapeStageLabel] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isTourRunning, setIsTourRunning] = useState(false);
+  const partnerTagTimerRef = useRef<number | null>(null);
 
   // Camera Co-Host state
   const [cameraAiOn, setCameraAiOn] = useState(false);
@@ -262,7 +279,7 @@ export default function App() {
   }, [products]);
 
   const activeProduct = useMemo(
-    () => products.find((p) => p.id === activeProductId) ?? products[0],
+    () => products.find((p) => p.id === activeProductId) ?? products[0] ?? createSeedProducts()[0],
     [products, activeProductId]
   );
 
@@ -284,6 +301,18 @@ export default function App() {
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Flash a crisp 2-second "Powered by <Partner>" micro-tag on the live stage.
+  const flashPartnerTag = useCallback((partner: string) => {
+    if (partnerTagTimerRef.current !== null) {
+      window.clearTimeout(partnerTagTimerRef.current);
+    }
+    setActivePartnerTag(partner);
+    partnerTagTimerRef.current = window.setTimeout(() => {
+      setActivePartnerTag(null);
+      partnerTagTimerRef.current = null;
+    }, 2200);
   }, []);
 
   // Optional local F13/OBS mirror (:8013) is tested on-demand in Setup Drawer so
@@ -388,6 +417,7 @@ export default function App() {
       chat?: OverlayPinnedChat | null;
       layout?: StageAspect;
       animateBuild?: boolean;
+      view?: OverlayViewConfig;
     }) => {
       const prod = overrides?.product ?? activeProduct;
       if (!prod) return;
@@ -406,6 +436,7 @@ export default function App() {
         layout: overrides?.layout ?? stageAspect,
         animateBuild: overrides?.animateBuild ?? false,
         photoDataUrl: prod.generatedPhotoDataUrl ?? null,
+        view: overrides?.view ?? overlayView,
       };
 
       try {
@@ -424,6 +455,7 @@ export default function App() {
       pinnedChat,
       settings.serverBaseUrl,
       stageAspect,
+      overlayView,
     ]
   );
 
@@ -462,11 +494,39 @@ export default function App() {
     setMovePartsMode((v) => !v);
   }, []);
 
+  const handleUpdateOverlayView = useCallback(
+    (patch: Partial<OverlayViewConfig>) => {
+      setOverlayView((prev) => {
+        const next: OverlayViewConfig = { ...prev, ...patch };
+        void syncOverlay({ view: next });
+        return next;
+      });
+    },
+    [syncOverlay]
+  );
+
+  const handleResetOverlayView = useCallback(() => {
+    setOverlayView((prev) => {
+      const next: OverlayViewConfig = {
+        ...DEFAULT_OVERLAY_VIEW,
+        theme: prev.theme,
+        build: prev.build,
+      };
+      void syncOverlay({ view: next });
+      return next;
+    });
+  }, [syncOverlay]);
+
   const handleReplayAnimateBuild = useCallback(() => {
     setOverlayVisible(true);
     setAnimateBuildKey((k) => k + 1);
-    void syncOverlay({ visible: true, animateBuild: true });
-  }, [syncOverlay]);
+    flashPartnerTag('F13');
+    setOverlayView((prev) => {
+      const next: OverlayViewConfig = { ...prev, build: prev.build + 1 };
+      void syncOverlay({ visible: true, animateBuild: true, view: next });
+      return next;
+    });
+  }, [syncOverlay, flashPartnerTag]);
 
   const handleChangeAutoLevel = useCallback(
     (level: AutoCohostLevel) => {
@@ -1171,12 +1231,40 @@ export default function App() {
   const handleSpeakComposer = useCallback(async () => {
     if (!draft) return;
     setIsSpeaking(true);
+    flashPartnerTag('Gradium');
     try {
       await speakAndWait(settings.serverBaseUrl, draft.answer, activeLang);
     } finally {
       setIsSpeaking(false);
     }
-  }, [draft, settings.serverBaseUrl, activeLang]);
+  }, [draft, settings.serverBaseUrl, activeLang, flashPartnerTag]);
+
+  // Direct Input Voice Description Explanation (Gradium TTS in chosen language)
+  const handleSpeakCustomVoice = useCallback(
+    async (text: string, lang: SupportedLang) => {
+      const cleaned = cleanText(text, 240);
+      if (!cleaned) return;
+      logFunctionCall('App.handleSpeakCustomVoice', { lang, len: cleaned.length });
+      const nextCard: OverlayCardPayload = {
+        text: cleaned,
+        a: cleaned,
+        source: null,
+        sourceKind: 'seller',
+      };
+      setOverlayVisible(true);
+      setActiveCard(nextCard);
+      scheduleAnswerCardAutoHide();
+      flashPartnerTag('Gradium');
+      void syncOverlay({ visible: true, card: nextCard, lang });
+      setIsSpeaking(true);
+      try {
+        await speakAndWait(settings.serverBaseUrl, cleaned, lang);
+      } finally {
+        setIsSpeaking(false);
+      }
+    },
+    [settings.serverBaseUrl, scheduleAnswerCardAutoHide, flashPartnerTag, syncOverlay]
+  );
 
   const handleSkipComposer = useCallback(() => {
     handleCancelAutoSend();
@@ -1193,6 +1281,7 @@ export default function App() {
   const handleScrapeTavily = useCallback(async () => {
     if (!activeProduct) return;
     setIsScrapingTavily(true);
+    flashPartnerTag('Tavily');
     try {
       const res = await searchWebWithFallback(
         settings.serverBaseUrl,
@@ -1251,7 +1340,148 @@ export default function App() {
     } finally {
       setIsScrapingTavily(false);
     }
-  }, [activeProduct, settings.serverBaseUrl, scheduleAnswerCardAutoHide, syncOverlay, pushToast]);
+  }, [activeProduct, settings.serverBaseUrl, scheduleAnswerCardAutoHide, syncOverlay, pushToast, flashPartnerTag]);
+
+  // 1-Click Pipeline: Web Scrape (Tavily) → Curate Parts (Gemini) → Generate Labelled F13 SVG Live
+  const handleScrapeAndGenerateSvg = useCallback(
+    async (queryInput: string) => {
+      if (!activeProduct) return;
+      const query = cleanText(queryInput, 120) || activeProduct.name;
+      logFunctionCall('App.handleScrapeAndGenerateSvg', { query, lang: activeLang });
+      setIsGeneratingSvgFromScrape(true);
+      setScrapeStageLabel('1/3 Scraping web…');
+      flashPartnerTag('Tavily');
+
+      let domains: string[] = [...(activeProduct.webSources ?? [])];
+      let mergedFacts: string[] = [...activeProduct.facts];
+
+      try {
+        // Step 1: Tavily Web Scrape
+        try {
+          const web = await searchWebWithFallback(
+            settings.serverBaseUrl,
+            `${query} specifications parts materials features`
+          );
+          if (web.results.length > 0) {
+            const foundDomains = Array.from(
+              new Set(
+                web.results
+                  .map((r) => {
+                    try {
+                      return new URL(r.url).hostname.replace(/^www\./, '');
+                    } catch {
+                      return '';
+                    }
+                  })
+                  .filter(Boolean)
+              )
+            ).slice(0, 3);
+            const bullets = web.results
+              .slice(0, 3)
+              .map((r) => cleanText(r.content || r.title, 130))
+              .filter(Boolean);
+            domains = Array.from(new Set([...foundDomains, ...domains])).slice(0, 4);
+            mergedFacts = Array.from(new Set([...bullets, ...mergedFacts])).slice(0, 8);
+          }
+        } catch {
+          // Continue with existing facts if Tavily is unreachable.
+        }
+
+        // Step 2: Gemini Prompt Curator for F13 SVG labels
+        setScrapeStageLabel('2/3 Curating F13…');
+        flashPartnerTag('Gemini');
+        let curatedPrompt = `A crisp labelled product diagram of ${query}, highlighting key parts with straight leader lines`;
+        let suggestedParts = ['Main body', 'Top detail', 'Material finish', 'Base'];
+        try {
+          const curated = await curateF13PromptClient({
+            idea: query,
+            productName: query,
+            facts: mergedFacts,
+            kind: 'diagram',
+            language: activeLang,
+          });
+          if (curated.prompt) curatedPrompt = curated.prompt;
+          if (curated.suggestedLabels?.length) suggestedParts = curated.suggestedLabels;
+        } catch {
+          // Use clean fallback prompt & part labels.
+        }
+
+        // Step 3: Draw Labelled F13 SVG (Cloud / Local Server / Deterministic Blueprint Fallback)
+        setScrapeStageLabel('3/3 Drawing SVG…');
+        flashPartnerTag('F13');
+        let finalSvg = '';
+        let usedFallback = false;
+        try {
+          const drawn = await drawWithF13CloudOrLocal(settings.serverBaseUrl, {
+            request: curatedPrompt,
+            labels: true,
+            language: activeLang,
+            kind: 'diagram',
+          });
+          finalSvg = drawn.svg;
+        } catch {
+          usedFallback = true;
+          finalSvg = buildStandaloneBlueprintSvg(query, suggestedParts);
+        }
+
+        const updated: Product = {
+          ...activeProduct,
+          facts: mergedFacts,
+          webSources: domains,
+          curatedPrompt,
+          drawStatus: 'ready',
+          svgs: {
+            ...activeProduct.svgs,
+            [activeLang]: finalSvg,
+          },
+        };
+        setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setOverlayVisible(true);
+        setAnimateBuildKey((k) => k + 1);
+
+        const nextCard: OverlayCardPayload = {
+          text: usedFallback
+            ? `Scraped ${domains[0] || 'web'} specs & drew starter SVG for ${query}.`
+            : `Scraped ${domains[0] || 'web'} specs & drew live F13 SVG for ${query}.`,
+          source: domains[0] ?? null,
+          sourceKind: domains[0] ? 'verified' : 'seller',
+        };
+        setActiveCard(nextCard);
+        scheduleAnswerCardAutoHide();
+        setOverlayView((prev) => {
+          const nextView: OverlayViewConfig = { ...prev, build: prev.build + 1 };
+          void syncOverlay({
+            visible: true,
+            product: updated,
+            svg: finalSvg,
+            card: nextCard,
+            animateBuild: true,
+            view: nextView,
+          });
+          return nextView;
+        });
+
+        pushToast({
+          message: usedFallback
+            ? `Scraped ${domains[0] || 'web'} & loaded labelled starter SVG (add ESPRESSO_API_KEY for live F13).`
+            : `Scraped ${domains[0] || 'web'} & generated live F13 SVG for ${query}.`,
+          tone: 'success',
+        });
+      } finally {
+        setIsGeneratingSvgFromScrape(false);
+        setScrapeStageLabel(null);
+      }
+    },
+    [
+      activeProduct,
+      activeLang,
+      settings.serverBaseUrl,
+      flashPartnerTag,
+      scheduleAnswerCardAutoHide,
+      syncOverlay,
+      pushToast,
+    ]
+  );
 
   // 30-second top-to-bottom Audio Description tour
   const handleToggleAudioTour = useCallback(async () => {
@@ -1517,7 +1747,7 @@ export default function App() {
     [settings.serverBaseUrl, activeLang, pushToast]
   );
 
-  // Global host keyboard shortcuts
+  // Global host keyboard shortcuts (Part B §6 — strictly ignored while typing in inputs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1558,11 +1788,88 @@ export default function App() {
       if (activeScreen !== 'live') return;
 
       if (e.key >= '1' && e.key <= '9') {
-        const idx = Number(e.key) - 1;
-        if (products[idx]) {
-          e.preventDefault();
-          handlePinProduct(products[idx].id);
+        if (e.key === '3' && !products[2]) {
+          // If fewer than 3 products, fall through to 3D mode cycle below.
+        } else if (e.key !== '3') {
+          const idx = Number(e.key) - 1;
+          if (products[idx]) {
+            e.preventDefault();
+            handlePinProduct(products[idx].id);
+          }
+          return;
         }
+      }
+
+      // Hotkey `3`: Cycle 3D view mode (Flat -> Tilt -> Explode -> Flat)
+      if (e.key === '3') {
+        e.preventDefault();
+        const order: OverlayViewMode[] = ['flat', 'tilt', 'explode'];
+        const nextMode = order[(order.indexOf(overlayView.mode) + 1) % order.length];
+        handleUpdateOverlayView({
+          mode: nextMode,
+          rx: nextMode === 'flat' ? 0 : nextMode === 'tilt' ? 10 : 14,
+          ry: nextMode === 'flat' ? 0 : nextMode === 'tilt' ? -12 : -18,
+        });
+        return;
+      }
+
+      // Arrow keys (Shift = big step) move overlay card
+      if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown'
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 5 : 1.5;
+        const curX = overlayView.x ?? 50;
+        const curY = overlayView.y ?? 50;
+        const nextX =
+          e.key === 'ArrowLeft'
+            ? Math.max(5, curX - step)
+            : e.key === 'ArrowRight'
+              ? Math.min(95, curX + step)
+              : curX;
+        const nextY =
+          e.key === 'ArrowUp'
+            ? Math.max(5, curY - step)
+            : e.key === 'ArrowDown'
+              ? Math.min(95, curY + step)
+              : curY;
+        handleUpdateOverlayView({ x: nextX, y: nextY });
+        return;
+      }
+
+      // + / - resize overlay scale
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        handleUpdateOverlayView({ scale: Number(Math.min(1.8, overlayView.scale + 0.08).toFixed(2)) });
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        handleUpdateOverlayView({ scale: Number(Math.max(0.4, overlayView.scale - 0.08).toFixed(2)) });
+        return;
+      }
+
+      // I / K / J / L tilt 3D angle
+      const lower = e.key.toLowerCase();
+      if (lower === 'i' || lower === 'k' || lower === 'j' || lower === 'l') {
+        e.preventDefault();
+        const nextMode: OverlayViewMode = overlayView.mode === 'flat' ? 'tilt' : overlayView.mode;
+        const rx =
+          lower === 'i'
+            ? Math.min(28, overlayView.rx + 4)
+            : lower === 'k'
+              ? Math.max(-28, overlayView.rx - 4)
+              : overlayView.rx;
+        const ry =
+          lower === 'j'
+            ? Math.max(-32, overlayView.ry - 4)
+            : lower === 'l'
+              ? Math.min(32, overlayView.ry + 4)
+              : overlayView.ry;
+        handleUpdateOverlayView({ mode: nextMode, rx, ry });
         return;
       }
 
@@ -1573,21 +1880,27 @@ export default function App() {
         return;
       }
 
-      if (e.key === 'a' || e.key === 'A') {
+      if (lower === 'b' || lower === 'a') {
         e.preventDefault();
         handleReplayAnimateBuild();
         return;
       }
 
-      if (e.key === 'm' || e.key === 'M') {
+      if (lower === 'm') {
         e.preventDefault();
         handleToggleMoveParts();
         return;
       }
 
-      if (e.key === 't' || e.key === 'T') {
+      if (lower === 't') {
         e.preventDefault();
-        void handleToggleAudioTour();
+        handleUpdateOverlayView({ theme: overlayView.theme === 'dark' ? 'light' : 'dark' });
+        return;
+      }
+
+      if (lower === 'r') {
+        e.preventDefault();
+        handleResetOverlayView();
         return;
       }
 
@@ -1603,6 +1916,7 @@ export default function App() {
     activeScreen,
     products,
     overlayVisible,
+    overlayView,
     draft,
     isSetupOpen,
     isAddProductOpen,
@@ -1613,7 +1927,8 @@ export default function App() {
     handleShowComposerOnStream,
     handleReplayAnimateBuild,
     handleToggleMoveParts,
-    handleToggleAudioTour,
+    handleUpdateOverlayView,
+    handleResetOverlayView,
   ]);
 
   const handleUpdateProduct = useCallback((updated: Product) => {
@@ -1630,7 +1945,7 @@ export default function App() {
   }, [pushToast]);
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] text-slate-900 pb-[72px] transition-colors duration-200 dark:bg-[#07090E] dark:text-slate-100 min-[1100px]:pb-0 min-[1100px]:pl-[76px]">
+    <div className="min-h-screen bg-[#F6F7F9] text-[#12151C] pb-[72px] transition-colors duration-200 dark:bg-[#0B0D12] dark:text-[#F4F6FA] min-[1100px]:pb-0 min-[1100px]:pl-[76px]">
       <NavRail
         activeScreen={activeScreen}
         obsConnected={obsStatus.connected || localServerReachable}
@@ -1653,12 +1968,15 @@ export default function App() {
             activeCard={activeCard}
             pinnedChat={pinnedChat}
             partLabels={partLabels}
+            theme={currentTheme}
             stageAspect={stageAspect}
             serverBaseUrl={settings.serverBaseUrl}
             localServerReachable={localServerReachable}
             obsConnected={obsStatus.connected}
             movePartsMode={movePartsMode}
             animateBuildKey={animateBuildKey}
+            overlayView={overlayView}
+            activePartnerTag={activePartnerTag}
             chatMessages={chatMessages}
             selectedMessageId={selectedMessageId}
             isDemoRunning={isDemoRunning}
@@ -1667,6 +1985,8 @@ export default function App() {
             draft={draft}
             autoSendSecondsLeft={autoSendSecondsLeft}
             isScrapingTavily={isScrapingTavily}
+            isGeneratingSvgFromScrape={isGeneratingSvgFromScrape}
+            scrapeStageLabel={scrapeStageLabel}
             isSpeaking={isSpeaking}
             isTourRunning={isTourRunning}
             cameraAiOn={cameraAiOn}
@@ -1677,6 +1997,7 @@ export default function App() {
             autoPinSecondsLeft={autoPinSecondsLeft}
             captureFrameRef={captureFrameRef}
             questionCountsByProduct={questionCountsByProduct}
+            onChangeLang={setActiveLang}
             onSelectMessage={handleSelectMessage}
             onQuickAnswerMessage={handleQuickAnswerMessage}
             onPinChatToStream={handlePinChatToStream}
@@ -1687,6 +2008,8 @@ export default function App() {
             onToggleStageAspect={handleToggleStageAspect}
             onToggleMoveParts={handleToggleMoveParts}
             onReplayAnimateBuild={handleReplayAnimateBuild}
+            onUpdateOverlayView={handleUpdateOverlayView}
+            onResetOverlayView={handleResetOverlayView}
             onShowOverlay={handleShowOverlay}
             onHideOverlay={handleHideOverlay}
             onShowBuyLink={handleShowBuyLink}
@@ -1704,8 +2027,10 @@ export default function App() {
             onUpdateDraft={setDraft}
             onShowComposerOnStream={handleShowComposerOnStream}
             onSpeakComposer={() => void handleSpeakComposer()}
+            onSpeakCustomVoice={(text, lang) => void handleSpeakCustomVoice(text, lang)}
             onSkipComposer={handleSkipComposer}
             onScrapeTavily={() => void handleScrapeTavily()}
+            onScrapeAndGenerateSvg={(q) => void handleScrapeAndGenerateSvg(q)}
             onToggleAudioTour={() => void handleToggleAudioTour()}
             onToggleCameraAi={() => setCameraAiOn((v) => !v)}
             onAcceptSwitchProduct={(id) => handlePinProduct(id)}

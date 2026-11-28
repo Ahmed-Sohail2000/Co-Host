@@ -30,26 +30,30 @@
  */
 
 import {
-  Camera,
-  CameraOff,
+  Box,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   GripHorizontal,
   Image as ImageIcon,
-  Layers,
-  Monitor,
-  Move,
+  MessageSquare,
+  MessageSquareOff,
+  Minus,
+  Moon,
   Pin,
+  Plus,
   Radio,
   RotateCcw,
   ShoppingBag,
-  Smartphone,
   Sparkles,
+  Sun,
   Users,
   Volume2,
   X,
 } from 'lucide-react';
+import { StageDashboardHeader } from './StageDashboardHeader';
 import {
   type MutableRefObject,
   useCallback,
@@ -76,6 +80,8 @@ import type {
   LiveChatMessage,
   OverlayCardPayload,
   OverlayPinnedChat,
+  OverlayViewConfig,
+  OverlayViewMode,
   Product,
   SceneGraph,
   SceneLabel,
@@ -91,6 +97,7 @@ interface StagePreviewProps {
   activeCard: OverlayCardPayload | null;
   pinnedChat: OverlayPinnedChat | null;
   recentChat: LiveChatMessage[];
+  theme: 'light' | 'dark';
   aspect: StageAspect;
   serverBaseUrl: string;
   localServerReachable: boolean;
@@ -98,10 +105,14 @@ interface StagePreviewProps {
   isSpeaking: boolean;
   movePartsMode: boolean;
   animateBuildKey: number;
+  overlayView: OverlayViewConfig;
+  activePartnerTag: string | null;
   captureFrameRef: MutableRefObject<(() => string | null) | null>;
   onToggleAspect: (next: StageAspect) => void;
   onToggleMoveParts: () => void;
   onReplayAnimateBuild: () => void;
+  onUpdateOverlayView: (patch: Partial<OverlayViewConfig>) => void;
+  onResetOverlayView: () => void;
   onShowOverlay: () => void;
   onHideOverlay: () => void;
   onShowBuyLink: () => void;
@@ -113,13 +124,14 @@ interface StagePreviewProps {
 }
 
 /**
- * Render an animated studio video canvas when no physical camera is active
- * so sellers and judges can immediately see and test the 9:16 live stage.
+ * Render an animated studio video canvas when no physical camera is active,
+ * adapting seamlessly between Daylight Light Mode and Studio Dark Mode.
  */
 function drawDemoCameraFrame(
   canvas: HTMLCanvasElement,
   tick: number,
-  productName: string
+  productName: string,
+  isDark: boolean
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -127,23 +139,34 @@ function drawDemoCameraFrame(
   const h = canvas.height;
 
   const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, '#0B1120');
-  bg.addColorStop(0.55, '#131C31');
-  bg.addColorStop(1, '#080C16');
+  if (isDark) {
+    bg.addColorStop(0, '#090E1A');
+    bg.addColorStop(0.55, '#111A2E');
+    bg.addColorStop(1, '#070A12');
+  } else {
+    bg.addColorStop(0, '#F5F7FB');
+    bg.addColorStop(0.55, '#E9EEF5');
+    bg.addColorStop(1, '#DFE7F1');
+  }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
   // Subtle studio rim light
-  const glow = ctx.createRadialGradient(w * 0.5, h * 0.34, 16, w * 0.5, h * 0.34, w * 0.65);
-  glow.addColorStop(0, 'rgba(25, 227, 196, 0.16)');
-  glow.addColorStop(1, 'rgba(7, 9, 14, 0)');
+  const glow = ctx.createRadialGradient(w * 0.5, h * 0.24, 16, w * 0.5, h * 0.24, w * 0.65);
+  if (isDark) {
+    glow.addColorStop(0, 'rgba(25, 227, 196, 0.14)');
+    glow.addColorStop(1, 'rgba(7, 9, 14, 0)');
+  } else {
+    glow.addColorStop(0, 'rgba(13, 148, 136, 0.12)');
+    glow.addColorStop(1, 'rgba(245, 247, 251, 0)');
+  }
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
   // Studio tabletop horizon
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.72)' : 'rgba(255, 255, 255, 0.52)';
   ctx.fillRect(0, h * 0.68, w, h * 0.32);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, h * 0.68);
@@ -151,14 +174,14 @@ function drawDemoCameraFrame(
   ctx.stroke();
 
   // Gentle breathing product silhouette in upper-center camera frame
-  const bob = Math.sin(tick * 0.05) * 4;
+  const bob = Math.sin(tick * 0.05) * 3;
   const cx = w * 0.5;
-  const cy = h * 0.34 + bob;
-  const lower = productName.toLowerCase();
+  const cy = h * 0.22 + bob;
+  const lower = (productName || '').toLowerCase();
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.strokeStyle = isDark ? 'rgba(241, 245, 249, 0.85)' : 'rgba(30, 41, 59, 0.72)';
+  ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.82)';
 
   if (lower.includes('headphone') || lower.includes('audio')) {
     ctx.lineWidth = 12;
@@ -166,7 +189,7 @@ function drawDemoCameraFrame(
     ctx.beginPath();
     ctx.arc(cx, cy, 56, Math.PI, 0, false);
     ctx.stroke();
-    ctx.strokeStyle = '#19E3C4';
+    ctx.strokeStyle = isDark ? '#19E3C4' : '#0D9488';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.roundRect(cx - 72, cy - 6, 28, 54, 12);
@@ -182,7 +205,7 @@ function drawDemoCameraFrame(
     ctx.roundRect(cx - 56, cy - 58, 112, 122, 16);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = '#19E3C4';
+    ctx.strokeStyle = isDark ? '#19E3C4' : '#0D9488';
     ctx.beginPath();
     ctx.arc(cx, cy - 20, 18, 0, Math.PI * 2);
     ctx.stroke();
@@ -195,7 +218,7 @@ function drawDemoCameraFrame(
     ctx.roundRect(cx - 54, cy - 52, 108, 124, 24);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = '#19E3C4';
+    ctx.strokeStyle = isDark ? '#19E3C4' : '#0D9488';
     ctx.beginPath();
     ctx.arc(cx, cy - 52, 22, Math.PI, 0, false);
     ctx.stroke();
@@ -231,15 +254,20 @@ export function StagePreview({
   activeCard,
   pinnedChat,
   recentChat,
+  theme,
   aspect,
   obsConnected,
   isSpeaking,
   movePartsMode,
   animateBuildKey,
+  overlayView,
+  activePartnerTag,
   captureFrameRef,
   onToggleAspect,
   onToggleMoveParts,
   onReplayAnimateBuild,
+  onUpdateOverlayView,
+  onResetOverlayView,
   onShowOverlay,
   onHideOverlay,
   onShowBuyLink,
@@ -254,6 +282,7 @@ export function StagePreview({
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const svgHostRef = useRef<HTMLDivElement | null>(null);
+  const stageFrameRef = useRef<HTMLDivElement | null>(null);
   const onSceneGraphRef = useRef(onSceneGraphExtracted);
   const onTapLabelRef = useRef(onTapSvgLabel);
 
@@ -263,16 +292,21 @@ export function StagePreview({
   const [cameraLabel, setCameraLabel] = useState('Demo Studio Feed');
   const [cameraError, setCameraError] = useState<string | null>(null);
 
-  // Built-in OBS Browser Source preview toggle (always works via same-origin /obs/overlay).
+  // Built-in OBS Browser Source preview toggle & live broadcast HUD controls.
   const [useBuiltInObsIframe, setUseBuiltInObsIframe] = useState(false);
+  const [isBroadcastLive, setIsBroadcastLive] = useState(true);
+  const [obsAlignedNotice, setObsAlignedNotice] = useState(false);
+  const [viewerCount, setViewerCount] = useState(142);
   const [showOverlayChat, setShowOverlayChat] = useState(true);
+  const [showProductDetails, setShowProductDetails] = useState(true);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [scene, setScene] = useState<SceneGraph | null>(null);
   const [movedPartsCount, setMovedPartsCount] = useState(0);
   const [photoBlendPct, setPhotoBlendPct] = useState(0);
 
-  // Draggable overlay panel offset (moves the whole F13 panel over the video).
+  // Portable & resizable F13 SVG overlay state (offset + width % scale).
   const [panelOffset, setPanelOffset] = useState({ x: 0, y: 0 });
+  const [panelScalePct, setPanelScalePct] = useState(84);
   const dragStateRef = useRef<{
     dragging: boolean;
     startX: number;
@@ -280,6 +314,12 @@ export function StagePreview({
     originX: number;
     originY: number;
   }>({ dragging: false, startX: 0, startY: 0, originX: 0, originY: 0 });
+  const resizeStateRef = useRef<{
+    resizing: boolean;
+    startX: number;
+    startY: number;
+    originPct: number;
+  }>({ resizing: false, startX: 0, startY: 0, originPct: 84 });
 
   // Active SVG part drag session when `movePartsMode` is enabled.
   const partDragRef = useRef<{
@@ -303,10 +343,29 @@ export function StagePreview({
     onTapLabelRef.current = onTapSvgLabel;
   }, [onSceneGraphExtracted, onTapSvgLabel]);
 
-  // Reset draggable offset when aspect switches.
+  // Reset portable position and default scale when aspect switches.
   useEffect(() => {
     setPanelOffset({ x: 0, y: 0 });
+    setPanelScalePct(aspect === 'vertical' ? 84 : 42);
   }, [aspect]);
+
+  // Keep panelScalePct synchronized when hotkeys or floating toolbar change overlayView.scale.
+  useEffect(() => {
+    const base = aspect === 'vertical' ? 84 : 42;
+    const minPct = aspect === 'vertical' ? 44 : 24;
+    const maxPct = aspect === 'vertical' ? 96 : 68;
+    const derived = Math.round(Math.max(minPct, Math.min(maxPct, base * overlayView.scale)));
+    setPanelScalePct(derived);
+  }, [overlayView.scale, aspect]);
+
+  // Keep panelOffset synchronized when arrow hotkeys nudge overlayView.x / overlayView.y.
+  useEffect(() => {
+    if (typeof overlayView.x === 'number' || typeof overlayView.y === 'number') {
+      const dx = typeof overlayView.x === 'number' ? Math.round((overlayView.x - 50) * 2.6) : 0;
+      const dy = typeof overlayView.y === 'number' ? Math.round((overlayView.y - 50) * 3.2) : 0;
+      setPanelOffset({ x: Math.max(-140, Math.min(140, dx)), y: Math.max(-240, Math.min(120, dy)) });
+    }
+  }, [overlayView.x, overlayView.y]);
 
   // Reset photo cross-fade when switching products.
   useEffect(() => {
@@ -314,26 +373,37 @@ export function StagePreview({
     setMovedPartsCount(0);
   }, [product.id]);
 
-  // Live stream clock timer.
+  // Live stream clock timer & subtle realistic audience fluctuation when LIVE.
   useEffect(() => {
-    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    if (!isBroadcastLive) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((s) => {
+        const next = s + 1;
+        if (next % 6 === 0) {
+          setViewerCount((v) => Math.max(12, v + (next % 12 === 0 ? 1 : -1)));
+        }
+        return next;
+      });
+    }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isBroadcastLive]);
 
-  // Animate demo video canvas when physical camera is off.
+  const isDarkStage = theme === 'dark';
+
+  // Animate demo video canvas when physical camera is off (matches Light / Dark mode).
   useEffect(() => {
     if (cameraActive) return;
     let tick = 0;
     const render = () => {
       if (demoCanvasRef.current) {
-        drawDemoCameraFrame(demoCanvasRef.current, tick, product.name);
+        drawDemoCameraFrame(demoCanvasRef.current, tick, product.name, isDarkStage);
         tick += 1;
       }
     };
     render();
     const timer = window.setInterval(render, 90);
     return () => window.clearInterval(timer);
-  }, [cameraActive, product.name]);
+  }, [cameraActive, product.name, isDarkStage]);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -603,7 +673,7 @@ export function StagePreview({
     onSceneGraphRef.current(extracted);
   };
 
-  // Pointer drag handlers for moving the whole F13 SVG overlay panel over the live video.
+  // Pointer drag handlers for moving the portable F13 SVG overlay anywhere inside the stage.
   const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStateRef.current = {
@@ -617,8 +687,8 @@ export function StagePreview({
 
   const handleDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragStateRef.current.dragging) return;
-    const dx = Math.max(-90, Math.min(90, dragStateRef.current.originX + (e.clientX - dragStateRef.current.startX)));
-    const dy = Math.max(-140, Math.min(90, dragStateRef.current.originY + (e.clientY - dragStateRef.current.startY)));
+    const dx = Math.max(-140, Math.min(140, dragStateRef.current.originX + (e.clientX - dragStateRef.current.startX)));
+    const dy = Math.max(-240, Math.min(120, dragStateRef.current.originY + (e.clientY - dragStateRef.current.startY)));
     setPanelOffset({ x: dx, y: dy });
   };
 
@@ -627,11 +697,93 @@ export function StagePreview({
   };
 
   const isVertical = aspect === 'vertical';
+
+  // Pointer resize handlers for making the F13 SVG panel bigger or smaller by dragging its corner.
+  const handleResizeStart = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizeStateRef.current = {
+      resizing: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      originPct: panelScalePct,
+    };
+  };
+
+  const handleResizeMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!resizeStateRef.current.resizing) return;
+    const frameW = stageFrameRef.current?.getBoundingClientRect().width || 350;
+    const deltaPx = (e.clientX - resizeStateRef.current.startX) + (e.clientY - resizeStateRef.current.startY) * 0.5;
+    const deltaPct = (deltaPx / frameW) * 100;
+    const minPct = isVertical ? 44 : 24;
+    const maxPct = isVertical ? 96 : 68;
+    const nextPct = Math.round(Math.max(minPct, Math.min(maxPct, resizeStateRef.current.originPct + deltaPct)));
+    setPanelScalePct(nextPct);
+  };
+
+  const handleResizeEnd = () => {
+    resizeStateRef.current.resizing = false;
+  };
+
+  const handleStepResize = (delta: number) => {
+    const minPct = isVertical ? 44 : 24;
+    const maxPct = isVertical ? 96 : 68;
+    const base = isVertical ? 84 : 42;
+    const nextPct = Math.max(minPct, Math.min(maxPct, panelScalePct + delta));
+    setPanelScalePct(nextPct);
+    const nextScale = Number(Math.max(0.4, Math.min(1.8, nextPct / base)).toFixed(2));
+    onUpdateOverlayView({ scale: nextScale });
+  };
+
+  const handleResetOverlayLayout = () => {
+    setPanelOffset({ x: 0, y: 0 });
+    setPanelScalePct(isVertical ? 84 : 42);
+    onResetOverlayView();
+    if (movedPartsCount > 0) {
+      handleResetSvgParts();
+    }
+  };
+
+  // Toggle LIVE broadcast state and align immediately with OBS overlay relay.
+  const handleToggleBroadcastLive = () => {
+    const nextLive = !isBroadcastLive;
+    logFunctionCall('StagePreview.toggleBroadcastLive', { nextLive, obsConnected });
+    setIsBroadcastLive(nextLive);
+    if (nextLive) {
+      onShowOverlay();
+      setObsAlignedNotice(true);
+      window.setTimeout(() => setObsAlignedNotice(false), 2600);
+    }
+  };
+
+  const defaultScalePct = isVertical ? 84 : 42;
+  const isPanelCustomized =
+    panelOffset.x !== 0 ||
+    panelOffset.y !== 0 ||
+    panelScalePct !== defaultScalePct ||
+    movedPartsCount > 0 ||
+    overlayView.mode !== 'flat' ||
+    overlayView.rx !== 0 ||
+    overlayView.ry !== 0;
   const builtInObsIframeUrl = `/obs/overlay?layout=${aspect}&preview=1`;
   const fadingOverlayMessages = recentChat
     .filter((m) => m.status !== 'blocked' && m.status !== 'ignored')
     .slice(-4);
-  const hasAlignedPhoto = Boolean(product.generatedPhotoDataUrl);
+  const hasAlignedPhoto = Boolean(product?.generatedPhotoDataUrl);
+  const primaryDescription = Array.isArray(product?.facts) ? (product.facts[0] ?? '') : '';
+
+  // Color-friendly theme-adaptive HUD glass tokens inside the stage monitor.
+  const stageHudGlass = isDarkStage
+    ? 'border border-white/12 bg-[#12151C]/82 text-[#F4F6FA] backdrop-blur-md shadow-lg'
+    : 'border border-slate-200/95 bg-white/90 text-[#12151C] backdrop-blur-md shadow-sm';
+  const stagePillSurface = isDarkStage
+    ? 'border border-white/10 bg-[#0B0D12]/72 text-[#F4F6FA] backdrop-blur-md'
+    : 'border border-slate-200/90 bg-white/90 text-[#12151C] backdrop-blur-md shadow-xs';
+  const cardIsDark = overlayView.theme === 'dark';
+  const is3DActive = overlayView.mode === 'tilt' || overlayView.mode === 'explode';
+  const cardTransform3D = is3DActive
+    ? `perspective(1100px) rotateX(${overlayView.rx}deg) rotateY(${overlayView.ry}deg)`
+    : undefined;
 
   return (
     <section
@@ -639,475 +791,756 @@ export function StagePreview({
       data-testid="stage-preview"
       className="flex h-full min-h-0 w-full flex-col items-center justify-start gap-2.5"
     >
-      {/* Daylight / Dark Stage Control Strip */}
-      <div className="cohost-glass flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="stage-camera-toggle-btn"
-            onClick={() => (cameraActive ? stopCamera() : void startCamera(selectedDeviceId || undefined))}
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              cameraActive
-                ? 'border border-teal-500/40 bg-teal-500/12 text-teal-700 dark:border-[#19E3C4]/40 dark:bg-[#19E3C4]/15 dark:text-[#19E3C4]'
-                : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
-            }`}
-          >
-            {cameraActive ? (
-              <>
-                <CameraOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Stop cam</span>
-              </>
-            ) : (
-              <>
-                <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Start cam</span>
-              </>
-            )}
-          </button>
+      {/* Focused Web Dashboard Header: Platform Description, Hero Account Sign-In & Broadcast Controls */}
+      <StageDashboardHeader
+        cameraActive={cameraActive}
+        devices={devices}
+        selectedDeviceId={selectedDeviceId}
+        movePartsMode={movePartsMode}
+        aspect={aspect}
+        useBuiltInObsIframe={useBuiltInObsIframe}
+        obsConnected={obsConnected}
+        onToggleCamera={() => (cameraActive ? stopCamera() : void startCamera(selectedDeviceId || undefined))}
+        onSelectCameraDevice={(deviceId) => {
+          setSelectedDeviceId(deviceId);
+          void startCamera(deviceId);
+        }}
+        onToggleMoveParts={onToggleMoveParts}
+        onReplayAnimateBuild={onReplayAnimateBuild}
+        onToggleAspect={onToggleAspect}
+        onToggleObsIframe={() => setUseBuiltInObsIframe((v) => !v)}
+        onOpenSetup={onOpenSetup}
+      />
 
-          {devices.length > 0 && cameraActive && (
-            <select
-              aria-label="Choose camera device"
-              value={selectedDeviceId}
-              onChange={(e) => {
-                setSelectedDeviceId(e.target.value);
-                void startCamera(e.target.value);
-              }}
-              className="min-h-[34px] max-w-[140px] truncate rounded-xl border border-slate-200 bg-white px-2 text-xs text-slate-800 dark:border-white/10 dark:bg-black/50 dark:text-slate-200"
-            >
-              {devices.map((d, idx) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || `Camera ${idx + 1}`}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {/* Move SVG Parts toggle (Hotkey M) */}
-          <button
-            type="button"
-            data-testid="toggle-move-parts-btn"
-            aria-pressed={movePartsMode}
-            title="Move individual SVG labels & vector parts (M)"
-            onClick={onToggleMoveParts}
-            className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              movePartsMode
-                ? 'border-teal-600 bg-teal-600 text-white dark:border-[#19E3C4] dark:bg-[#19E3C4] dark:text-slate-950'
-                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
-            }`}
-          >
-            <Move className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{movePartsMode ? 'Moving Parts' : 'Move Parts'}</span>
-          </button>
-
-          {/* Animate Build replay button (Hotkey A) */}
-          <button
-            type="button"
-            data-testid="animate-build-btn"
-            title="Replay progressive F13 SVG stroke build animation (A)"
-            onClick={onReplayAnimateBuild}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-[#19E3C4]" aria-hidden="true" />
-            <span>Animate</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Aspect Ratio Switch: 9:16 Vertical (1080x1920) vs 16:9 Landscape (1920x1080) */}
-          <div
-            role="group"
-            aria-label="Stage aspect ratio"
-            className="flex items-center rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 text-[11px] dark:border-white/10 dark:bg-black/40"
-          >
-            <button
-              type="button"
-              data-testid="aspect-vertical-btn"
-              aria-pressed={isVertical}
-              onClick={() => onToggleAspect('vertical')}
-              className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 font-semibold whitespace-nowrap cursor-pointer ${
-                isVertical
-                  ? 'bg-teal-600 text-white shadow-sm dark:bg-[#19E3C4] dark:text-slate-950'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              }`}
-            >
-              <Smartphone className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>9:16</span>
-            </button>
-            <button
-              type="button"
-              data-testid="aspect-landscape-btn"
-              aria-pressed={!isVertical}
-              onClick={() => onToggleAspect('landscape')}
-              className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 font-semibold whitespace-nowrap cursor-pointer ${
-                !isVertical
-                  ? 'bg-teal-600 text-white shadow-sm dark:bg-[#19E3C4] dark:text-slate-950'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              }`}
-            >
-              <Monitor className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>16:9</span>
-            </button>
-          </div>
-
-          {/* Built-in OBS Browser Source live iframe toggle */}
-          <button
-            type="button"
-            data-testid="toggle-obs-iframe-btn"
-            aria-pressed={useBuiltInObsIframe}
-            title="Preview the exact /obs/overlay OBS Browser Source page live"
-            onClick={() => setUseBuiltInObsIframe((v) => !v)}
-            className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-              useBuiltInObsIframe
-                ? 'border-teal-500/50 bg-teal-500/12 text-teal-700 dark:border-[#19E3C4]/50 dark:bg-[#19E3C4]/15 dark:text-[#19E3C4]'
-                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
-            }`}
-          >
-            <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>{useBuiltInObsIframe ? 'OBS Source' : 'Interactive SVG'}</span>
-          </button>
-
-          {/* OBS Relay / WebSocket Status Button */}
-          <button
-            type="button"
-            data-testid="obs-status-pill"
-            onClick={onOpenSetup}
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              obsConnected
-                ? 'border-teal-500/40 bg-teal-500/12 text-teal-700 dark:border-[#19E3C4]/40 dark:bg-[#19E3C4]/12 dark:text-[#19E3C4]'
-                : 'border-teal-500/30 bg-teal-50/70 text-teal-800 hover:bg-teal-100/70 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                obsConnected ? 'bg-teal-500 dark:bg-[#19E3C4]' : 'bg-teal-500/80 dark:bg-[#19E3C4]/80'
-              }`}
-              aria-hidden="true"
-            />
-            <span>{obsConnected ? 'OBS: WS live' : 'OBS: relay ready'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Live Video + Layered Overlay Viewport */}
+      {/* Live Video + Layered Overlay Viewport (Focused Element) */}
       <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
         <div
+          ref={stageFrameRef}
           data-testid="stage-frame"
           data-aspect={aspect}
-          className={`relative overflow-hidden rounded-2xl border border-slate-300/80 bg-slate-950 shadow-xl transition-all duration-200 dark:border-white/15 dark:bg-black dark:shadow-2xl ${
+          data-theme={theme}
+          className={`relative overflow-hidden rounded-2xl border transition-all duration-200 ${
+            isDarkStage
+              ? 'border-white/14 bg-[#070B12] shadow-2xl'
+              : 'border-slate-200/95 bg-[#F2F5FA] shadow-[0_12px_36px_-16px_rgba(15,23,42,0.18)]'
+          } ${
             isVertical
               ? 'mx-auto aspect-[9/16] w-full max-w-[360px] min-[1100px]:h-full min-[1100px]:max-h-[630px] min-[1100px]:w-auto'
               : 'aspect-[16/9] max-h-full w-full'
           }`}
         >
-        {/* Layer 1: Camera Video (`object-fit: cover`) or Studio Demo Feed */}
-        <video
-          ref={videoRef}
-          muted
-          playsInline
-          className={`absolute inset-0 h-full w-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
-        />
-        {!cameraActive && (
-          <canvas
-            ref={demoCanvasRef}
-            width={isVertical ? 540 : 960}
-            height={isVertical ? 960 : 540}
-            data-testid="stage-demo-canvas"
-            className="absolute inset-0 h-full w-full object-cover"
+          {/* Layer 1: Camera Video (`object-fit: cover`) or Theme-Adaptive Studio Feed */}
+          <video
+            ref={videoRef}
+            muted
+            playsInline
+            className={`absolute inset-0 h-full w-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
           />
-        )}
+          {!cameraActive && (
+            <canvas
+              ref={demoCanvasRef}
+              width={isVertical ? 540 : 960}
+              height={isVertical ? 960 : 540}
+              data-testid="stage-demo-canvas"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          )}
 
-        {/* Top Contrast Scrim + Live Status Bar */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/40 to-transparent px-3.5 pt-3 pb-6">
-          <div className="pointer-events-auto flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-lg bg-[#E11D48] px-2 py-0.5 text-[11px] font-extrabold tracking-wider text-white">
-              <Radio className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>LIVE</span>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-black/55 px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-white backdrop-blur-sm">
-              <Users className="h-3 w-3 text-[#19E3C4]" aria-hidden="true" />
-              <span>142</span>
-            </span>
-            <span className="rounded-lg bg-black/55 px-2 py-0.5 font-mono-tabular text-[11px] text-slate-200 backdrop-blur-sm">
-              {formatLiveClock(elapsedSec)}
-            </span>
-          </div>
-
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            {isSpeaking && (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#19E3C4] px-2 py-0.5 text-[11px] font-bold text-slate-950">
-                <Volume2 className="h-3 w-3" aria-hidden="true" />
-                <span>Gradium</span>
-              </span>
-            )}
-            <button
-              type="button"
-              aria-label={showOverlayChat ? 'Hide chat on stage' : 'Show chat on stage'}
-              onClick={() => setShowOverlayChat((v) => !v)}
-              className="rounded-lg bg-black/55 px-2 py-0.5 text-[11px] font-medium text-slate-200 backdrop-blur-sm hover:bg-black/80 cursor-pointer"
-            >
-              {showOverlayChat ? 'Chat ON' : 'Chat OFF'}
-            </button>
-          </div>
-        </div>
-
-        {/* Built-in OBS Browser Source Iframe (1:1 with OBS Studio Browser Source) */}
-        {useBuiltInObsIframe && (
-          <iframe
-            title="Live OBS Browser Source Overlay"
-            src={builtInObsIframeUrl}
-            data-testid="obs-overlay-iframe"
-            className="pointer-events-none absolute inset-0 z-10 h-full w-full border-0 bg-transparent"
-          />
-        )}
-
-        {/* Interactive Overlay Stack (Layers 2–5): F13 SVG + Spotlight + Answer Card + Pinned Chat */}
-        {!useBuiltInObsIframe && overlayVisible && (
+          {/* Top Broadcast HUD: Interactive LIVE Button (OBS Align), Viewer Count, Timer & Chat Toggle */}
           <div
-            data-testid="interactive-svg-overlay"
-            style={{
-              transform: `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)`,
-            }}
-            className={`absolute z-10 flex flex-col gap-2 transition-opacity duration-200 ${
-              isVertical
-                ? 'left-1/2 bottom-[84px] w-[86%] -translate-x-1/2'
-                : 'top-[54px] right-3 bottom-[78px] w-[38%] justify-end'
+            className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1.5 px-3 pt-3 pb-5 ${
+              isDarkStage
+                ? 'bg-gradient-to-b from-black/70 via-black/25 to-transparent'
+                : 'bg-gradient-to-b from-white/75 via-white/25 to-transparent'
             }`}
           >
-            {/* Layer 5: Pinned Chat Question Pill */}
-            {pinnedChat && (
-              <div className="cohost-stage-glass flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-white shadow-lg">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Pin className="h-3 w-3 shrink-0 text-[#19E3C4]" aria-hidden="true" />
-                  <span className="font-bold text-[#19E3C4]">{pinnedChat.user}</span>
-                  <span className="truncate text-slate-100">{pinnedChat.text}</span>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Unpin chat message"
-                  onClick={onClearPinnedChat}
-                  className="text-slate-400 hover:text-white cursor-pointer"
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              {/* Interactive LIVE Button — aligns & publishes overlay live via OBS */}
+              <button
+                type="button"
+                data-testid="stage-go-live-btn"
+                aria-pressed={isBroadcastLive}
+                title={
+                  isBroadcastLive
+                    ? 'Broadcasting live & aligned with OBS overlay (click to pause)'
+                    : 'Click to align with OBS and go live'
+                }
+                onClick={handleToggleBroadcastLive}
+                className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-bold tracking-wide transition-all cursor-pointer ${
+                  isBroadcastLive
+                    ? 'bg-[#E11D48] text-white shadow-sm shadow-rose-600/30 hover:bg-[#BE123C]'
+                    : isDarkStage
+                      ? 'border border-white/15 bg-black/60 text-slate-200 hover:bg-white/15'
+                      : 'border border-slate-300 bg-white/95 text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isBroadcastLive ? 'animate-pulse bg-white' : 'bg-slate-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <Radio className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{isBroadcastLive ? 'LIVE' : 'Go Live'}</span>
+              </button>
+
+              {/* Live Viewer Count */}
+              <span
+                data-testid="stage-viewer-count"
+                aria-label={`${viewerCount} live viewers`}
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded-xl px-2 font-mono-tabular text-[11px] font-semibold ${stagePillSurface}`}
+              >
+                <Users
+                  className={`h-3 w-3 shrink-0 ${isDarkStage ? 'text-[#19E3C4]' : 'text-teal-600'}`}
+                  aria-hidden="true"
+                />
+                <span>{viewerCount}</span>
+              </span>
+
+              {/* Running Broadcast Timer */}
+              <span
+                data-testid="stage-live-timer"
+                aria-label="Live broadcast duration"
+                className={`inline-flex min-h-[28px] items-center rounded-xl px-2 font-mono-tabular text-[11px] font-medium ${stagePillSurface}`}
+              >
+                {formatLiveClock(elapsedSec)}
+              </span>
+            </div>
+
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              {isSpeaking && (
+                <span
+                  className={`inline-flex min-h-[28px] items-center gap-1 rounded-xl px-2 text-[11px] font-bold ${
+                    isDarkStage ? 'bg-[#19E3C4] text-slate-950' : 'bg-teal-600 text-white'
+                  }`}
                 >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
-            {/* Layer 4: Answer Card (<= 2 lines, above product panel) */}
-            {activeCard && (
-              <div
-                data-testid="stage-answer-card"
-                className="cohost-stage-glass px-3.5 py-2.5 text-white shadow-xl"
-              >
-                <div className="flex items-center justify-between gap-2 text-[10px] font-semibold">
-                  <span className="text-[#19E3C4]">Co-Host · AI</span>
-                  {activeCard.source ? (
-                    <span className="inline-flex items-center gap-1 text-[#FFB020]">
-                      <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span>verified · {activeCard.source}</span>
-                    </span>
-                  ) : (
-                    <span className="text-slate-400">seller info</span>
-                  )}
-                </div>
-                <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-white">
-                  {activeCard.a || activeCard.text}
-                </p>
-              </div>
-            )}
-
-            {/* Layer 2 & 3: Glass Product Panel + F13 Vector SVG + Movable Parts + Spotlight */}
-            <div className="cohost-stage-glass relative overflow-hidden p-2.5 shadow-2xl">
-              {/* Drag Handle + Move Mode / Reset Controls */}
-              <div
-                onPointerDown={handleDragStart}
-                onPointerMove={handleDragMove}
-                onPointerUp={handleDragEnd}
-                title="Drag bar to reposition the F13 panel over the video"
-                className="mb-1.5 flex cursor-grab items-center justify-between gap-2 text-[10px] text-slate-300 active:cursor-grabbing"
-              >
-                <span className="inline-flex items-center gap-1 font-medium text-slate-200">
-                  <GripHorizontal className="h-3.5 w-3.5 text-[#19E3C4]" aria-hidden="true" />
-                  <span>
-                    {movePartsMode
-                      ? 'Drag any SVG label or part to move'
-                      : 'F13 SVG · Tap any label to speak'}
-                  </span>
+                  <Volume2 className="h-3 w-3" aria-hidden="true" />
+                  <span>Voice</span>
                 </span>
-                <div className="flex items-center gap-1.5">
-                  {movedPartsCount > 0 && (
+              )}
+
+              {/* Interactive Chat ON / OFF Toggle */}
+              <button
+                type="button"
+                data-testid="stage-chat-toggle-btn"
+                aria-pressed={showOverlayChat}
+                aria-label={showOverlayChat ? 'Turn stage chat off' : 'Turn stage chat on'}
+                onClick={() => setShowOverlayChat((v) => !v)}
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded-xl px-2.5 text-[11px] font-semibold transition-all cursor-pointer ${
+                  showOverlayChat
+                    ? isDarkStage
+                      ? 'border border-[#19E3C4]/40 bg-[#19E3C4]/18 text-[#19E3C4] hover:bg-[#19E3C4]/25'
+                      : 'border border-teal-500/40 bg-teal-600 text-white shadow-xs hover:bg-teal-700'
+                    : stagePillSurface
+                }`}
+              >
+                {showOverlayChat ? (
+                  <MessageSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <MessageSquareOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                <span>{showOverlayChat ? 'Chat' : 'Chat off'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* OBS Live Alignment Confirmation Toast Pill */}
+          {obsAlignedNotice && (
+            <div
+              data-testid="obs-aligned-pill"
+              className="cohost-panel-enter pointer-events-none absolute top-12 left-1/2 z-30 -translate-x-1/2 rounded-full bg-teal-600 px-3 py-1 font-mono-tabular text-[10px] font-semibold text-white shadow-md dark:bg-[#19E3C4] dark:text-[#0B0D12]"
+            >
+              {obsConnected ? 'Aligned with OBS WebSocket · Live' : 'Aligned with OBS Relay · Live'}
+            </div>
+          )}
+
+          {/* 2-second Partner Action Micro-Tag ("Powered by F13 / Gemini / Gradium / Tavily / ClickHouse") */}
+          {activePartnerTag && !obsAlignedNotice && (
+            <div
+              data-testid="partner-micro-tag"
+              className="cohost-panel-enter pointer-events-none absolute top-12 left-1/2 z-30 -translate-x-1/2 rounded-full border border-[#19E3C4]/35 bg-[#12151C]/90 px-2.5 py-1 font-mono-tabular text-[10px] font-semibold text-[#19E3C4] shadow-md backdrop-blur-md"
+            >
+              Powered by {activePartnerTag}
+            </div>
+          )}
+
+          {/* Built-in OBS Browser Source Iframe (1:1 with OBS Studio Browser Source) */}
+          {useBuiltInObsIframe && (
+            <iframe
+              title="Live OBS Browser Source Overlay"
+              src={builtInObsIframeUrl}
+              data-testid="obs-overlay-iframe"
+              className="pointer-events-none absolute inset-0 z-10 h-full w-full border-0 bg-transparent"
+            />
+          )}
+
+          {/* Portable, Resizable & 3D-Interactive F13 SVG Overlay Stack */}
+          {!useBuiltInObsIframe && overlayVisible && (
+            <div
+              data-testid="interactive-svg-overlay"
+              data-scale-pct={panelScalePct}
+              data-view-mode={overlayView.mode}
+              data-card-theme={overlayView.theme}
+              style={{
+                width: `${panelScalePct}%`,
+                transform: isVertical
+                  ? `translate3d(calc(-50% + ${panelOffset.x}px), ${panelOffset.y}px, 0)`
+                  : `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)`,
+              }}
+              className={`absolute z-10 flex flex-col gap-2 transition-opacity duration-200 ${
+                isVertical
+                  ? showProductDetails
+                    ? 'left-1/2 bottom-[88px]'
+                    : 'left-1/2 bottom-[54px]'
+                  : showProductDetails
+                    ? 'top-[54px] right-3 bottom-[84px] justify-end'
+                    : 'top-[54px] right-3 bottom-[48px] justify-end'
+              }`}
+            >
+              {/* Layer 5: Pinned Chat Question Pill */}
+              {pinnedChat && (
+                <div className={`flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs ${stageHudGlass}`}>
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <Pin
+                      className={`h-3 w-3 shrink-0 ${isDarkStage ? 'text-[#19E3C4]' : 'text-teal-600'}`}
+                      aria-hidden="true"
+                    />
+                    <span className={`font-bold ${isDarkStage ? 'text-[#19E3C4]' : 'text-teal-700'}`}>
+                      {pinnedChat.user}
+                    </span>
+                    <span className="truncate">{pinnedChat.text}</span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Unpin chat message"
+                    onClick={onClearPinnedChat}
+                    className="opacity-65 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {/* Layer 4: Answer Card (<= 2 lines, above product panel; Indigo seller info / Amber verified) */}
+              {activeCard && (
+                <div
+                  data-testid="stage-answer-card"
+                  className={`rounded-xl px-3.5 py-2.5 ${stageHudGlass}`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-semibold">
+                    <span className={isDarkStage ? 'text-[#19E3C4]' : 'text-teal-700'}>
+                      Co-Host · AI
+                    </span>
+                    {activeCard.source ? (
+                      <span
+                        className={`inline-flex items-center gap-1 ${
+                          isDarkStage ? 'text-[#FFB020]' : 'text-amber-700'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>verified · {activeCard.source}</span>
+                      </span>
+                    ) : (
+                      <span className={isDarkStage ? 'text-[#8F9BFF]' : 'text-[#5B6CFF]'}>
+                        seller info
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug">
+                    {activeCard.a || activeCard.text}
+                  </p>
+                </div>
+              )}
+
+              {/* Layer 2 & 3: Portable + Resizable + 3D Flat/Tilt/Explode F13 Vector Card */}
+              <div
+                data-testid="f13-svg-card"
+                style={cardTransform3D ? { transform: cardTransform3D } : undefined}
+                className={`cohost-3d-stage relative overflow-hidden rounded-2xl p-2 transition-transform duration-300 ${
+                  overlayView.mode === 'explode' ? 'cohost-3d-explode' : ''
+                } ${
+                  cardIsDark
+                    ? 'border border-white/14 bg-[#12151C]/90 text-[#F4F6FA] backdrop-blur-md shadow-2xl'
+                    : 'border border-slate-200/95 bg-white/95 text-[#12151C] backdrop-blur-md shadow-lg'
+                }`}
+              >
+                {/* Minimal Drag Handle + Resize (- / %) / + Controls */}
+                <div
+                  onPointerDown={handleDragStart}
+                  onPointerMove={handleDragMove}
+                  onPointerUp={handleDragEnd}
+                  title="Drag to move the F13 SVG anywhere on stage"
+                  className="mb-1.5 flex cursor-grab items-center justify-between gap-1.5 px-0.5 text-[10px] active:cursor-grabbing"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1 font-semibold">
+                    <GripHorizontal
+                      className={`h-3.5 w-3.5 shrink-0 ${cardIsDark ? 'text-[#19E3C4]' : 'text-teal-600'}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {movePartsMode
+                        ? 'Drag SVG parts'
+                        : overlayView.mode === 'flat'
+                          ? 'F13 Vector'
+                          : `F13 · ${overlayView.mode === 'explode' ? '3D Explode' : '3D Tilt'}`}
+                    </span>
+                  </span>
+
+                  <div
+                    className="flex shrink-0 items-center gap-1"
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
                     <button
                       type="button"
-                      data-testid="reset-svg-parts-btn"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleResetSvgParts();
-                      }}
-                      className="inline-flex items-center gap-0.5 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-white/25 cursor-pointer"
+                      data-testid="svg-resize-smaller-btn"
+                      aria-label="Make F13 SVG smaller"
+                      title="Smaller"
+                      onClick={() => handleStepResize(-8)}
+                      className={`flex h-5 w-5 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                        isDarkStage
+                          ? 'bg-white/10 text-slate-200 hover:bg-white/20'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
                     >
-                      <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-                      <span>Reset ({movedPartsCount})</span>
+                      <Minus className="h-2.5 w-2.5" aria-hidden="true" />
                     </button>
+                    <span
+                      data-testid="svg-size-readout"
+                      className="min-w-[28px] text-center font-mono-tabular text-[10px] font-semibold opacity-80"
+                    >
+                      {panelScalePct}%
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="svg-resize-larger-btn"
+                      aria-label="Make F13 SVG larger"
+                      title="Larger"
+                      onClick={() => handleStepResize(8)}
+                      className={`flex h-5 w-5 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                        isDarkStage
+                          ? 'bg-white/10 text-slate-200 hover:bg-white/20'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      <Plus className="h-2.5 w-2.5" aria-hidden="true" />
+                    </button>
+
+                    {isPanelCustomized && (
+                      <button
+                        type="button"
+                        data-testid="reset-svg-parts-btn"
+                        aria-label="Reset F13 SVG position and size"
+                        title="Reset size & position"
+                        onClick={handleResetOverlayLayout}
+                        className={`flex h-5 items-center gap-0.5 rounded-md px-1.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                          isDarkStage
+                            ? 'bg-white/12 text-white hover:bg-white/22'
+                            : 'bg-slate-200/80 text-slate-800 hover:bg-slate-300/80'
+                        }`}
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={`relative aspect-square w-full overflow-hidden rounded-xl border ${
+                    cardIsDark
+                      ? 'border-white/10 bg-[#F8FAFC]'
+                      : 'border-slate-200/80 bg-white'
+                  }`}
+                >
+                  {/* Optional 1:1 Aligned F13 Photo Layer (when photo: true was generated) */}
+                  {hasAlignedPhoto && product.generatedPhotoDataUrl && (
+                    <img
+                      src={product.generatedPhotoDataUrl}
+                      alt={`${product.name} aligned photo reference`}
+                      style={{ opacity: photoBlendPct / 100 }}
+                      className="pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-150"
+                    />
                   )}
+
+                  {svgMarkup ? (
+                    <div
+                      ref={svgHostRef}
+                      data-testid="stage-svg-host"
+                      onPointerDown={handleSvgPartPointerDown}
+                      onPointerMove={handleSvgPartPointerMove}
+                      onPointerUp={handleSvgPartPointerUp}
+                      onPointerCancel={handleSvgPartPointerUp}
+                      style={{ opacity: hasAlignedPhoto ? Math.max(0.15, 1 - photoBlendPct / 120) : 1 }}
+                      className={`relative h-full w-full ${
+                        movePartsMode ? 'cohost-svg-move-mode select-none touch-none' : ''
+                      }`}
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center p-4 text-center text-xs text-slate-500">
+                      No F13 diagram yet. Generate one in Products or + Add product.
+                    </div>
+                  )}
+
+                  {/* Layer 3: Spotlight Dimming Mask & Electric Teal Pulsing Ring */}
                   {highlightedLabel && !movePartsMode && (
-                    <span className="font-semibold text-[#19E3C4]">{highlightedLabel.text}</span>
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 transition-opacity duration-200"
+                        style={{
+                          background: `radial-gradient(circle at ${highlightedLabel.anchor.x}% ${highlightedLabel.anchor.y}%, transparent 11%, rgba(7, 9, 14, 0.52) 27%)`,
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        data-testid="spotlight-ring"
+                        className="cohost-spotlight-ring pointer-events-none absolute h-11 w-11 rounded-full border-[3px] border-[#19E3C4] shadow-[0_0_24px_rgba(25,227,196,0.75)]"
+                        style={{
+                          left: `${highlightedLabel.anchor.x}%`,
+                          top: `${highlightedLabel.anchor.y}%`,
+                        }}
+                      />
+                    </>
                   )}
                 </div>
-              </div>
 
-              <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-white">
-                {/* Optional 1:1 Aligned F13 Photo Layer (when photo: true was generated) */}
-                {hasAlignedPhoto && product.generatedPhotoDataUrl && (
-                  <img
-                    src={product.generatedPhotoDataUrl}
-                    alt={`${product.name} aligned photo reference`}
-                    style={{ opacity: photoBlendPct / 100 }}
-                    className="pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-150"
-                  />
-                )}
-
-                {svgMarkup ? (
-                  <div
-                    ref={svgHostRef}
-                    data-testid="stage-svg-host"
-                    onPointerDown={handleSvgPartPointerDown}
-                    onPointerMove={handleSvgPartPointerMove}
-                    onPointerUp={handleSvgPartPointerUp}
-                    onPointerCancel={handleSvgPartPointerUp}
-                    style={{ opacity: hasAlignedPhoto ? Math.max(0.15, 1 - photoBlendPct / 120) : 1 }}
-                    className={`relative h-full w-full ${
-                      movePartsMode ? 'cohost-svg-move-mode select-none touch-none' : ''
-                    }`}
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center p-4 text-center text-xs text-slate-500">
-                    No F13 diagram yet. Generate one in Products or + Add product.
+                {/* Photo <-> Vector Cross-Fade Slider (when photo: true generated an aligned PNG) */}
+                {hasAlignedPhoto && (
+                  <div className="mt-2 flex items-center gap-2 px-1 text-[10px] opacity-85">
+                    <ImageIcon
+                      className={`h-3 w-3 shrink-0 ${isDarkStage ? 'text-[#19E3C4]' : 'text-teal-600'}`}
+                      aria-hidden="true"
+                    />
+                    <span className="shrink-0 font-semibold">Vector</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={photoBlendPct}
+                      aria-label="Cross-fade between F13 vector SVG and aligned photo"
+                      onChange={(e) => setPhotoBlendPct(Number(e.target.value))}
+                      className="h-1 flex-1 accent-teal-600 dark:accent-[#19E3C4] cursor-pointer"
+                    />
+                    <span className="shrink-0 font-semibold">Photo</span>
                   </div>
                 )}
 
-                {/* Layer 3: Spotlight Dimming Mask & Electric Teal Pulsing Ring */}
-                {highlightedLabel && !movePartsMode && (
-                  <>
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 transition-opacity duration-200"
-                      style={{
-                        background: `radial-gradient(circle at ${highlightedLabel.anchor.x}% ${highlightedLabel.anchor.y}%, transparent 11%, rgba(7, 9, 14, 0.56) 27%)`,
-                      }}
+                {/* Corner Drag-to-Resize Handle */}
+                <button
+                  type="button"
+                  data-testid="svg-resize-handle"
+                  aria-label="Drag corner to resize F13 SVG"
+                  title="Drag to resize F13 SVG"
+                  onPointerDown={handleResizeStart}
+                  onPointerMove={handleResizeMove}
+                  onPointerUp={handleResizeEnd}
+                  onPointerCancel={handleResizeEnd}
+                  className="absolute right-1 bottom-1 z-20 flex h-5 w-5 cursor-nwse-resize items-end justify-end rounded-md p-0.5 opacity-60 transition-opacity hover:opacity-100"
+                >
+                  <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
+                    <path
+                      d="M3 11L11 3M7 11L11 7"
+                      stroke={isDarkStage ? '#19E3C4' : '#0D9488'}
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
                     />
-                    <div
-                      aria-hidden="true"
-                      data-testid="spotlight-ring"
-                      className="cohost-spotlight-ring pointer-events-none absolute h-11 w-11 rounded-full border-[3px] border-[#19E3C4] shadow-[0_0_24px_rgba(25,227,196,0.75)]"
-                      style={{
-                        left: `${highlightedLabel.anchor.x}%`,
-                        top: `${highlightedLabel.anchor.y}%`,
-                      }}
-                    />
-                  </>
-                )}
+                  </svg>
+                </button>
               </div>
+            </div>
+          )}
 
-              {/* Photo <-> Vector Cross-Fade Slider (shown when F13 photo: true generated an aligned PNG) */}
-              {hasAlignedPhoto && (
-                <div className="mt-2 flex items-center gap-2 px-1 text-[10px] text-slate-300">
-                  <ImageIcon className="h-3 w-3 shrink-0 text-[#19E3C4]" aria-hidden="true" />
-                  <span className="shrink-0 font-semibold">Vector</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={photoBlendPct}
-                    aria-label="Cross-fade between F13 vector SVG and aligned photo"
-                    onChange={(e) => setPhotoBlendPct(Number(e.target.value))}
-                    className="h-1 flex-1 accent-[#19E3C4] cursor-pointer"
-                  />
-                  <span className="shrink-0 font-semibold">Photo</span>
+          {/* Lower-Left Fading Live Chat Stream over Video (Controlled by Chat Toggle) */}
+          {showOverlayChat && fadingOverlayMessages.length > 0 && (!overlayVisible || !isVertical) && (
+            <div
+              aria-hidden="true"
+              className="cohost-chat-fade pointer-events-none absolute bottom-[84px] left-3 z-10 flex w-[68%] max-w-[260px] flex-col gap-1"
+            >
+              {fadingOverlayMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`rounded-xl px-2.5 py-1 text-[11px] leading-snug ${stagePillSurface}`}
+                >
+                  <span
+                    className={`mr-1.5 font-bold ${isDarkStage ? 'text-[#19E3C4]' : 'text-teal-700'}`}
+                  >
+                    {msg.user}
+                  </span>
+                  <span>{msg.text}</span>
                 </div>
-              )}
+              ))}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Lower-Left Fading Live Chat Stream over Video */}
-        {showOverlayChat && fadingOverlayMessages.length > 0 && (!overlayVisible || !isVertical) && (
+          {/* Camera Error Banner */}
+          {cameraError && (
+            <div className="absolute inset-x-3 top-14 z-20 rounded-xl bg-slate-900/88 px-3 py-1.5 text-[11px] text-[#FFB020] backdrop-blur-sm">
+              {cameraError}
+            </div>
+          )}
+
+          {/* Bottom Pinned Product Details & Description (Collapsible / Hideable) */}
           <div
-            aria-hidden="true"
-            className="cohost-chat-fade pointer-events-none absolute bottom-[82px] left-3 z-10 flex w-[68%] max-w-[260px] flex-col gap-1"
+            className={`absolute inset-x-0 bottom-0 z-20 px-3 pt-4 pb-3 ${
+              showProductDetails
+                ? isDarkStage
+                  ? 'bg-gradient-to-t from-black/80 via-black/35 to-transparent'
+                  : 'bg-gradient-to-t from-white/85 via-white/35 to-transparent'
+                : 'pointer-events-none'
+            }`}
           >
-            {fadingOverlayMessages.map((msg) => (
+            {showProductDetails ? (
               <div
-                key={msg.id}
-                className="rounded-xl bg-black/55 px-2.5 py-1 text-[11px] leading-snug text-white backdrop-blur-sm"
+                data-testid="stage-product-details-card"
+                className={`rounded-2xl px-3 py-2 transition-all duration-200 ${stageHudGlass}`}
               >
-                <span className="mr-1.5 font-bold text-[#19E3C4]">{msg.user}</span>
-                <span className="text-slate-100">{msg.text}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate font-display text-xs font-bold" title={product.name}>
+                        {product.name}
+                      </p>
+                      <span
+                        className={`shrink-0 font-mono-tabular text-[11px] font-bold ${
+                          isDarkStage ? 'text-[#19E3C4]' : 'text-teal-700'
+                        }`}
+                      >
+                        {product.price}
+                      </span>
+                    </div>
+                    {primaryDescription && (
+                      <p
+                        data-testid="stage-product-description"
+                        className={`mt-0.5 truncate text-[10px] ${
+                          isDarkStage ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                        title={primaryDescription}
+                      >
+                        {primaryDescription}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="toggle-product-details-btn"
+                      aria-label="Hide product details and description"
+                      title="Hide product details & description"
+                      onClick={() => setShowProductDetails(false)}
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                        isDarkStage
+                          ? 'border-white/12 bg-white/8 text-slate-300 hover:bg-white/15 hover:text-white'
+                          : 'border-slate-200 bg-slate-100/90 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                      }`}
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="stage-buy-btn"
+                      onClick={onShowBuyLink}
+                      className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+                        isDarkStage
+                          ? 'border-white/15 bg-white/10 text-white hover:bg-white/18'
+                          : 'border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200'
+                      }`}
+                    >
+                      <ShoppingBag className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>Buy</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="toggle-overlay-btn"
+                      aria-pressed={overlayVisible}
+                      onClick={overlayVisible ? onHideOverlay : onShowOverlay}
+                      className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                        overlayVisible
+                          ? isDarkStage
+                            ? 'border border-[#19E3C4]/45 bg-[#19E3C4]/15 text-[#19E3C4] hover:bg-[#19E3C4]/25'
+                            : 'border border-teal-500/40 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                          : isDarkStage
+                            ? 'bg-[#19E3C4] text-slate-950 hover:opacity-90'
+                            : 'bg-teal-600 text-white hover:bg-teal-700'
+                      }`}
+                    >
+                      {overlayVisible ? (
+                        <>
+                          <EyeOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>Hide</span>
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>Show</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
+            ) : (
+              /* Collapsed Compact Pill when Product Details & Description are Hidden */
+              <div className="pointer-events-auto flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="toggle-product-details-btn"
+                  aria-label="Show product details and description"
+                  onClick={() => setShowProductDetails(true)}
+                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-xl px-2.5 text-[11px] font-semibold transition-all cursor-pointer ${stagePillSurface}`}
+                >
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Show details</span>
+                </button>
 
-        {/* Camera Error Banner */}
-        {cameraError && (
-          <div className="absolute inset-x-3 top-14 z-20 rounded-xl bg-black/80 px-3 py-1.5 text-[11px] text-[#FFB020] backdrop-blur-sm">
-            {cameraError}
-          </div>
-        )}
-
-        {/* Bottom Scrim + Pinned Product Bar */}
-        <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-3 pt-5 pb-3">
-          <div className="cohost-stage-glass flex items-center justify-between gap-2.5 px-3 py-2">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-white" title={product.name}>
-                {product.name}
-              </p>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
-                <span className="font-mono-tabular font-bold text-[#19E3C4]">{product.price}</span>
-                <span aria-hidden="true" className="text-slate-500">·</span>
-                <span className="truncate text-slate-300">
-                  {cameraActive ? cameraLabel : `${partLabels.length} parts`}
-                </span>
+                <button
+                  type="button"
+                  data-testid="toggle-overlay-btn"
+                  aria-pressed={overlayVisible}
+                  onClick={overlayVisible ? onHideOverlay : onShowOverlay}
+                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-xl px-2.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                    overlayVisible
+                      ? stagePillSurface
+                      : isDarkStage
+                        ? 'bg-[#19E3C4] text-slate-950'
+                        : 'bg-teal-600 text-white'
+                  }`}
+                >
+                  {overlayVisible ? (
+                    <>
+                      <EyeOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>Hide SVG</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>Show SVG</span>
+                    </>
+                  )}
+                </button>
               </div>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="stage-buy-btn"
-                onClick={onShowBuyLink}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/15 cursor-pointer"
-              >
-                <ShoppingBag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Buy</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="toggle-overlay-btn"
-                aria-pressed={overlayVisible}
-                onClick={overlayVisible ? onHideOverlay : onShowOverlay}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer ${
-                  overlayVisible
-                    ? 'border border-[#19E3C4]/50 bg-[#19E3C4]/15 text-[#19E3C4] hover:bg-[#19E3C4]/25'
-                    : 'bg-[#19E3C4] text-slate-950 hover:opacity-90'
-                }`}
-              >
-                {overlayVisible ? (
-                  <>
-                    <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Hide</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Show</span>
-                  </>
-                )}
-              </button>
-            </div>
+            )}
           </div>
         </div>
+      </div>
+
+      {/* Floating Stage View Toolbar (3D Flat/Tilt/Explode, Resize, Build, Card Theme, Reset, Hide) */}
+      <div
+        data-testid="stage-view-toolbar"
+        className="cohost-glass flex w-full flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5"
+      >
+        {/* 3-Way 3D Mode Switcher (Hotkey 3) */}
+        <div
+          role="group"
+          aria-label="Overlay 3D view mode"
+          className="inline-flex items-center rounded-lg border border-slate-200/90 bg-slate-100/90 p-0.5 text-[11px] dark:border-white/10 dark:bg-[#0B0D12]"
+        >
+          {(
+            [
+              { id: 'flat', label: 'Flat' },
+              { id: 'tilt', label: 'Tilt' },
+              { id: 'explode', label: 'Explode' },
+            ] as Array<{ id: OverlayViewMode; label: string }>
+          ).map((item) => {
+            const active = overlayView.mode === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`view-mode-${item.id}`}
+                aria-pressed={active}
+                onClick={() =>
+                  onUpdateOverlayView({
+                    mode: item.id,
+                    rx: item.id === 'flat' ? 0 : overlayView.rx || 10,
+                    ry: item.id === 'flat' ? 0 : overlayView.ry || -12,
+                  })
+                }
+                className={`inline-flex min-h-[26px] items-center gap-1 rounded-md px-2 font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-teal-600 text-white shadow-xs dark:bg-[#19E3C4] dark:text-[#0B0D12]'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-[#9AA3B2] dark:hover:text-white'
+                }`}
+              >
+                {item.id === 'explode' && <Box className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          <span className="cohost-kbd ml-1 mr-0.5">3</span>
+        </div>
+
+        {/* Scale, Replay Build, Card Theme, Reset, Show/Hide */}
+        <div className="flex flex-wrap items-center gap-1">
+          <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-slate-50/90 px-1 py-0.5 dark:border-white/10 dark:bg-[#0B0D12]">
+            <button
+              type="button"
+              aria-label="Scale overlay down"
+              title="Smaller (-)"
+              onClick={() => handleStepResize(-8)}
+              className="flex h-6 w-6 items-center justify-center rounded text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <Minus className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <span className="min-w-[34px] text-center font-mono-tabular text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              {Math.round(overlayView.scale * 100)}%
+            </span>
+            <button
+              type="button"
+              aria-label="Scale overlay up"
+              title="Larger (+)"
+              onClick={() => handleStepResize(8)}
+              className="flex h-6 w-6 items-center justify-center rounded text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-testid="toolbar-replay-build-btn"
+            title="Replay animated SVG stroke build (B)"
+            onClick={onReplayAnimateBuild}
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/90 px-2 text-[11px] font-semibold text-slate-700 hover:border-teal-400 hover:text-teal-700 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:border-[#19E3C4]/50 cursor-pointer"
+          >
+            <Sparkles className="h-3 w-3 text-teal-600 dark:text-[#19E3C4]" aria-hidden="true" />
+            <span>Build</span>
+            <span className="cohost-kbd">B</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="toolbar-card-theme-btn"
+            title="Toggle overlay card light or dark theme (T)"
+            onClick={() =>
+              onUpdateOverlayView({
+                theme: overlayView.theme === 'dark' ? 'light' : 'dark',
+              })
+            }
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/90 px-2 text-[11px] font-semibold text-slate-700 hover:border-teal-400 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:border-[#19E3C4]/50 cursor-pointer"
+          >
+            {overlayView.theme === 'dark' ? (
+              <Moon className="h-3 w-3 text-[#19E3C4]" aria-hidden="true" />
+            ) : (
+              <Sun className="h-3 w-3 text-amber-500" aria-hidden="true" />
+            )}
+            <span>Card</span>
+            <span className="cohost-kbd">T</span>
+          </button>
+
+          {isPanelCustomized && (
+            <button
+              type="button"
+              data-testid="toolbar-reset-view-btn"
+              title="Reset overlay position, scale and 3D tilt (R)"
+              onClick={handleResetOverlayLayout}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/90 px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:bg-white/10 cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span className="cohost-kbd">R</span>
+            </button>
+          )}
         </div>
       </div>
     </section>

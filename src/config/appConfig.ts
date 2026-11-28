@@ -80,19 +80,20 @@ export const F13_ALL_LANGUAGES: readonly F13LanguageOption[] = [
 
 export const APP_CONFIG = {
   appName: 'Co-Host',
-  defaultTheme: 'light' as 'light' | 'dark',
+  defaultTheme: 'dark' as 'light' | 'dark',
   storageKeys: {
     products: 'cohost.products.v1',
     settings: 'cohost.settings.v2',
     obsPasswordSession: 'cohost.obs.ws.password',
   },
   themeColors: {
-    teal: '#0D9488',
+    teal: '#19E3C4',
     tealBright: '#19E3C4',
-    amber: '#D97706',
-    red: '#E11D48',
-    canvasLight: '#F6F8FB',
-    canvasDark: '#07090E',
+    amber: '#FFB020',
+    red: '#FF5A6A',
+    indigo: '#5B6CFF',
+    canvasLight: '#F6F7F9',
+    canvasDark: '#0B0D12',
   },
   gemini: {
     /** Fast, frontier Gemini 4 model for prompt curation, JSON guard, Q&A, audio tour, and vision. */
@@ -162,10 +163,15 @@ export const APP_CONFIG = {
     { key: '1 – 9', action: 'Pin product by slot number from the Show Tray' },
     { key: 'Space', action: 'Show or hide the live F13 SVG overlay in OBS' },
     { key: 'Enter', action: 'Send & speak the drafted Co-Host answer' },
-    { key: 'A', action: 'Replay progressive animated SVG stroke build' },
+    { key: 'Arrows', action: 'Move overlay card 1% (Shift + Arrow: 5%)' },
+    { key: '+ / −', action: 'Resize overlay card scale (0.4× – 1.8×)' },
+    { key: '3', action: 'Cycle 3D view mode: Flat → Tilt → Explode' },
+    { key: 'I J K L', action: 'Rotate 3D Tilt / Explode view in 6° steps' },
+    { key: 'B', action: 'Replay progressive animated F13 SVG build' },
+    { key: 'T', action: 'Toggle overlay card theme (Dark / Light)' },
     { key: 'M', action: 'Toggle Move SVG Parts mode (drag labels & shapes)' },
-    { key: 'T', action: 'Start or stop the 30-second accessible Audio Tour' },
-    { key: 'Esc', action: 'Hide overlay card or close active drawer/modal' },
+    { key: 'R', action: 'Reset overlay position, scale & 3D rotation' },
+    { key: 'Esc', action: 'Hide answer card or close active drawer/modal' },
     { key: '?', action: 'Open or close this keyboard shortcuts guide' },
   ] as readonly { key: string; action: string }[],
   languages: [

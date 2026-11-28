@@ -335,6 +335,17 @@ export function SecurityScreen({ activeSvg, activeProductName }: SecurityScreenP
           )}
         </section>
       </div>
+
+      {/* Footer Attribution */}
+      <footer
+        data-testid="credits-footer"
+        className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3 text-xs text-slate-500 dark:border-white/10 dark:text-[#9AA3B2]"
+      >
+        <span>Built at Big Berlin Hack 2026</span>
+        <span className="font-mono-tabular">
+          F13 Espresso · Gemini · Gradium · Tavily · ClickHouse · Aikido
+        </span>
+      </footer>
     </div>
   );
 }

@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import { CoHostLogo } from './CoHostLogo';
 import type { ActiveScreen } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
 
@@ -72,7 +73,7 @@ export function NavRail({
       {/* Desktop Left Navigation Rail (>= 1100px) */}
       <aside
         aria-label="Primary navigation"
-        className="fixed inset-y-0 left-0 z-40 hidden w-[76px] flex-col items-center justify-between border-r border-slate-200/90 bg-white/95 py-4 shadow-[1px_0_20px_rgba(15,23,42,0.04)] backdrop-blur-md dark:border-white/10 dark:bg-[#0B0D14]/95 min-[1100px]:flex"
+        className="fixed inset-y-0 left-0 z-40 hidden w-[76px] flex-col items-center justify-between border-r border-slate-200/90 bg-white/95 py-4 shadow-[1px_0_20px_rgba(18,21,28,0.04)] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#0B0D12]/95 min-[1100px]:flex"
       >
         <div className="flex flex-col items-center gap-6">
           <a
@@ -82,9 +83,9 @@ export function NavRail({
               e.preventDefault();
               handleSelect('live');
             }}
-            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-500 to-teal-700 font-display text-sm font-extrabold tracking-tight text-white shadow-md shadow-teal-600/20 transition-transform hover:scale-105 dark:from-[#19E3C4] dark:to-teal-400 dark:text-slate-950"
+            className="transition-transform hover:scale-105"
           >
-            CH
+            <CoHostLogo size={42} />
           </a>
 
           <nav role="tablist" aria-label="Screens" className="flex flex-col items-center gap-1.5">
