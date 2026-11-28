@@ -21,7 +21,10 @@ import type {
   AudioDescriptionTour,
   CameraWatchResult,
   ChatEvaluateResult,
+  CuratedF13PromptResult,
   ExtractedVideoProduct,
+  F13DrawingKind,
+  F13LanguageCode,
   GuardResult,
   LabelExplanationResult,
   RecognitionResult,
@@ -258,4 +261,30 @@ export async function watchCameraFrame(params: {
     frameLength: params.frameDataUrl.length,
   });
   return postGemini<CameraWatchResult>('/api/gemini/camera-watch', params);
+}
+
+/**
+ * Ask Google's frontier Gemini model to curate a crisp, label-rich F13 Espresso
+ * SVG prompt from a seller idea, product facts, or optional reference image.
+ *
+ * @param params - Idea/product metadata, optional kind/language/photo/imageDataUrl.
+ * @returns Validated `CuratedF13PromptResult`.
+ */
+export async function curateF13PromptClient(params: {
+  idea: string;
+  productName?: string;
+  facts?: string[];
+  kind?: F13DrawingKind;
+  language?: F13LanguageCode;
+  photo?: boolean;
+  imageDataUrl?: string;
+}): Promise<CuratedF13PromptResult> {
+  logFunctionCall('curateF13PromptClient', {
+    productName: params.productName ?? '',
+    language: params.language ?? 'en',
+    kind: params.kind ?? 'auto',
+    photo: Boolean(params.photo),
+    hasImage: Boolean(params.imageDataUrl),
+  });
+  return postGemini<CuratedF13PromptResult>('/api/gemini/curate-f13-prompt', params);
 }

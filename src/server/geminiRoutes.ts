@@ -47,6 +47,7 @@ import type {
   WebAnswerResult,
 } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
+import { curateF13PromptWithGemini } from './f13PromptCurator';
 import { runF13ToolAgent } from './f13ToolAgent';
 import { watchCameraFrameWithGemini } from './cameraWatchAgent';
 import { evaluateChatMessageWithGemini } from './chatEvaluateAgent';
@@ -671,6 +672,52 @@ export function createGeminiRouter(): Router {
 
       const result = await watchCameraFrameWithGemini({ frameDataUrl, products });
       res.json(result);
+    } catch (err) {
+      const { status, message } = formatError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  /**
+   * POST /api/gemini/curate-f13-prompt
+   * Curates a seller idea, product facts, or photo into an optimal F13 Espresso SVG request.
+   */
+  router.post('/curate-f13-prompt', async (req: Request, res: Response) => {
+    try {
+      const idea = cleanText(req.body?.idea, 600);
+      const productName = cleanText(req.body?.productName, 100);
+      const language = cleanText(req.body?.language, 16) || 'en';
+      const kind = req.body?.kind;
+      const photo = Boolean(req.body?.photo);
+      const facts: string[] = Array.isArray(req.body?.facts)
+        ? req.body.facts.map((f: unknown) => cleanText(f, 180)).filter(Boolean).slice(0, 12)
+        : [];
+      const imageDataUrl =
+        typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl : undefined;
+
+      logFunctionCall('POST /api/gemini/curate-f13-prompt', {
+        productName,
+        language,
+        kind: kind ?? 'auto',
+        photo,
+        hasImage: Boolean(imageDataUrl),
+      });
+
+      if (!idea && !productName && !imageDataUrl) {
+        res.status(400).json({ error: 'Provide an idea, product name, or reference photo.' });
+        return;
+      }
+
+      const curated = await curateF13PromptWithGemini({
+        idea: idea || productName,
+        productName,
+        facts,
+        kind,
+        language,
+        photo,
+        imageDataUrl,
+      });
+      res.json(curated);
     } catch (err) {
       const { status, message } = formatError(err);
       res.status(status).json({ error: message });

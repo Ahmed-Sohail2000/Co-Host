@@ -26,6 +26,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AddProductModal, type NewProductInput } from './components/AddProductModal';
 import { DashboardScreen } from './components/DashboardScreen';
+import { HotkeysModal } from './components/HotkeysModal';
 import { LiveScreen } from './components/LiveScreen';
 import { NavRail } from './components/NavRail';
 import { ProductsScreen } from './components/ProductsScreen';
@@ -49,15 +50,16 @@ import {
 } from './services/geminiApiClient';
 import {
   checkServerConnection,
-  drawWithF13,
   getCachedDrawing,
   pushOverlayState,
 } from './services/localServerClient';
 import { ObsWebSocketBridge } from './services/obsWebSocketClient';
 import {
+  drawWithF13CloudOrLocal,
   fetchStatsWithFallback,
   recordEventWithFallback,
   searchWebWithFallback,
+  syncProductInventoryClient,
 } from './services/partnerApiClient';
 import {
   loadProducts,
@@ -158,10 +160,14 @@ export default function App() {
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('live');
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
+  const [isHotkeysOpen, setIsHotkeysOpen] = useState(false);
+  const [movePartsMode, setMovePartsMode] = useState(false);
+  const [animateBuildKey, setAnimateBuildKey] = useState(1);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const stageAspect: StageAspect = settings.stageAspect ?? 'vertical';
   const autoLevel: AutoCohostLevel = settings.autoLevel ?? 'assist';
+  const currentTheme: 'light' | 'dark' = settings.theme === 'dark' ? 'dark' : 'light';
   const obsOverlaySourceName =
     settings.obsOverlaySourceName ?? APP_CONFIG.obsWebSocket.defaultOverlaySourceName;
 
@@ -236,19 +242,23 @@ export default function App() {
   const autoPinTimerRef = useRef<number | null>(null);
   const cameraInFlightRef = useRef(false);
 
-  // Ensure dark broadcast theme class is active.
+  // Sync Daylight Light Mode (default) / Studio Dark Mode class on <html>.
   useEffect(() => {
-    document.documentElement.classList.add('dark');
-  }, []);
+    document.documentElement.classList.toggle('dark', currentTheme === 'dark');
+  }, [currentTheme]);
 
   // Scroll to top on screen switch.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeScreen]);
 
-  // Persist products to localStorage.
+  // Persist products to localStorage & sync to ClickHouse Inventory (`cohost_products`).
   useEffect(() => {
     saveProducts(products);
+    const timer = window.setTimeout(() => {
+      void syncProductInventoryClient(products).catch(() => undefined);
+    }, 800);
+    return () => window.clearTimeout(timer);
   }, [products]);
 
   const activeProduct = useMemo(
@@ -276,15 +286,12 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Probe local F13/OBS server health & hydrate cached SVGs for products with svgId.
+  // Optional local F13/OBS mirror (:8013) is tested on-demand in Setup Drawer so
+  // page load stays zero-error when using Co-Host's built-in /obs/overlay relay.
   useEffect(() => {
     let cancelled = false;
-    const probe = async () => {
-      const res = await checkServerConnection(settings.serverBaseUrl);
-      if (cancelled) return;
-      setLocalServerReachable(res.reachable);
-      if (!res.reachable) return;
-
+    if (!localServerReachable) return;
+    const hydrate = async () => {
       for (const prod of products) {
         if (prod.svgId && !prod.svgs.en) {
           try {
@@ -304,12 +311,12 @@ export default function App() {
         }
       }
     };
-    void probe();
+    void hydrate();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.serverBaseUrl]);
+  }, [localServerReachable, settings.serverBaseUrl]);
 
   // Poll ClickHouse stats periodically for Show Tray question counts.
   useEffect(() => {
@@ -380,6 +387,7 @@ export default function App() {
       lang?: SupportedLang;
       chat?: OverlayPinnedChat | null;
       layout?: StageAspect;
+      animateBuild?: boolean;
     }) => {
       const prod = overrides?.product ?? activeProduct;
       if (!prod) return;
@@ -396,15 +404,18 @@ export default function App() {
         lang: nextLang,
         chat: overrides && 'chat' in overrides ? overrides.chat ?? null : pinnedChat,
         layout: overrides?.layout ?? stageAspect,
+        animateBuild: overrides?.animateBuild ?? false,
+        photoDataUrl: prod.generatedPhotoDataUrl ?? null,
       };
 
       try {
-        await pushOverlayState(settings.serverBaseUrl, payload);
+        await pushOverlayState(settings.serverBaseUrl, payload, localServerReachable);
       } catch {
         // Standalone mode: local OBS relay offline is non-fatal.
       }
     },
     [
+      localServerReachable,
       activeProduct,
       activeLang,
       overlayVisible,
@@ -415,6 +426,12 @@ export default function App() {
       stageAspect,
     ]
   );
+
+  // Push initial active product state into the built-in OBS Browser Source relay on mount.
+  useEffect(() => {
+    void syncOverlay({ animateBuild: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Settings updater
   const handleSaveSettings = useCallback((next: CoHostSettings) => {
@@ -435,6 +452,21 @@ export default function App() {
     },
     [settings, handleSaveSettings, syncOverlay]
   );
+
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme: 'light' | 'dark' = currentTheme === 'light' ? 'dark' : 'light';
+    handleSaveSettings({ ...settings, theme: nextTheme });
+  }, [currentTheme, settings, handleSaveSettings]);
+
+  const handleToggleMoveParts = useCallback(() => {
+    setMovePartsMode((v) => !v);
+  }, []);
+
+  const handleReplayAnimateBuild = useCallback(() => {
+    setOverlayVisible(true);
+    setAnimateBuildKey((k) => k + 1);
+    void syncOverlay({ visible: true, animateBuild: true });
+  }, [syncOverlay]);
 
   const handleChangeAutoLevel = useCallback(
     (level: AutoCohostLevel) => {
@@ -1402,35 +1434,44 @@ export default function App() {
     syncOverlay,
   ]);
 
-  // Add Product photo-to-F13-overlay non-blocking background draw
+  // Add Product text/photo -> F13 Espresso Cloud/Local non-blocking background draw
   const handleCreateProductFromModal = useCallback(
     (input: NewProductInput) => {
       const newId = `prod-${Date.now().toString(36)}`;
-      const prompt = `A clean labelled product drawing of ${input.name}, labelling: ${input.parts.join(', ')}`;
+      const targetLang = input.language || activeLang;
+      const prompt =
+        input.curatedPrompt ||
+        `A clean labelled product ${input.kind || 'diagram'} of ${input.name}, labelling: ${input.parts.join(', ')}`;
       const newProduct: Product = {
         id: newId,
         name: input.name,
         price: input.price,
+        sku: input.sku || `SKU-${newId.slice(-5).toUpperCase()}`,
+        stockQty: input.stockQty ?? 15,
+        category: input.category || 'Live Drop',
         buyLink: input.buyLink,
         facts: input.facts,
         photoDataUrl: input.photoDataUrl,
+        curatedPrompt: prompt,
         drawStatus: 'drawing',
         svgs: {},
       };
 
       setProducts((prev) => [...prev, newProduct]);
       pushToast({
-        message: `Drawing F13 overlay for ${input.name} in the background…`,
+        message: `Drawing F13 Espresso SVG for ${input.name} (${targetLang}) in the background…`,
         tone: 'info',
       });
 
       const runDraw = async () => {
         try {
-          const result = await drawWithF13(settings.serverBaseUrl, {
+          const result = await drawWithF13CloudOrLocal(settings.serverBaseUrl, {
             request: prompt,
             labels: true,
-            language: activeLang,
-            image: input.photoDataUrl,
+            language: targetLang,
+            kind: input.kind || 'diagram',
+            photo: Boolean(input.includePhoto),
+            imageDataUrl: input.photoDataUrl,
           });
           setProducts((prev) =>
             prev.map((p) =>
@@ -1439,13 +1480,14 @@ export default function App() {
                     ...p,
                     svgId: result.cacheId,
                     drawStatus: 'ready',
-                    svgs: { ...p.svgs, [activeLang]: result.svg },
+                    generatedPhotoDataUrl: result.photoDataUrl ?? p.generatedPhotoDataUrl,
+                    svgs: { ...p.svgs, [targetLang]: result.svg },
                   }
                 : p
             )
           );
           pushToast({
-            message: `F13 overlay ready for ${input.name} (${result.seconds}s).`,
+            message: `F13 overlay ready for ${input.name} (${result.seconds}s · ${targetLang.toUpperCase()}).`,
             tone: 'success',
           });
         } catch {
@@ -1456,13 +1498,13 @@ export default function App() {
                 ? {
                     ...p,
                     drawStatus: 'ready',
-                    svgs: { ...p.svgs, [activeLang]: fallbackSvg },
+                    svgs: { ...p.svgs, [targetLang]: fallbackSvg },
                   }
                 : p
             )
           );
           pushToast({
-            message: `Local F13 server unreachable — loaded starter vector for ${input.name}.`,
+            message: `F13 Espresso unavailable — loaded starter vector for ${input.name}.`,
             tone: 'error',
             retryLabel: 'Retry F13',
             onRetry: () => void runDraw(),
@@ -1475,7 +1517,7 @@ export default function App() {
     [settings.serverBaseUrl, activeLang, pushToast]
   );
 
-  // Global host keyboard shortcuts (Section 2.4)
+  // Global host keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1487,6 +1529,10 @@ export default function App() {
           target.isContentEditable);
 
       if (e.key === 'Escape') {
+        if (isHotkeysOpen) {
+          setIsHotkeysOpen(false);
+          return;
+        }
         if (isAddProductOpen) {
           setIsAddProductOpen(false);
           return;
@@ -1501,7 +1547,15 @@ export default function App() {
         return;
       }
 
-      if (isEditing || activeScreen !== 'live') return;
+      if (isEditing) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setIsHotkeysOpen((v) => !v);
+        return;
+      }
+
+      if (activeScreen !== 'live') return;
 
       if (e.key >= '1' && e.key <= '9') {
         const idx = Number(e.key) - 1;
@@ -1516,6 +1570,24 @@ export default function App() {
         e.preventDefault();
         if (overlayVisible) handleHideOverlay();
         else handleShowOverlay();
+        return;
+      }
+
+      if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        handleReplayAnimateBuild();
+        return;
+      }
+
+      if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        handleToggleMoveParts();
+        return;
+      }
+
+      if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        void handleToggleAudioTour();
         return;
       }
 
@@ -1534,10 +1606,14 @@ export default function App() {
     draft,
     isSetupOpen,
     isAddProductOpen,
+    isHotkeysOpen,
     handlePinProduct,
     handleShowOverlay,
     handleHideOverlay,
     handleShowComposerOnStream,
+    handleReplayAnimateBuild,
+    handleToggleMoveParts,
+    handleToggleAudioTour,
   ]);
 
   const handleUpdateProduct = useCallback((updated: Product) => {
@@ -1554,11 +1630,14 @@ export default function App() {
   }, [pushToast]);
 
   return (
-    <div className="min-h-screen bg-[#07090E] text-slate-100 pb-[72px] min-[1100px]:pb-0 min-[1100px]:pl-[76px]">
+    <div className="min-h-screen bg-[#F6F8FB] text-slate-900 pb-[72px] transition-colors duration-200 dark:bg-[#07090E] dark:text-slate-100 min-[1100px]:pb-0 min-[1100px]:pl-[76px]">
       <NavRail
         activeScreen={activeScreen}
         obsConnected={obsStatus.connected || localServerReachable}
+        theme={currentTheme}
         onSelectScreen={setActiveScreen}
+        onToggleTheme={handleToggleTheme}
+        onOpenHotkeys={() => setIsHotkeysOpen(true)}
         onOpenSetup={() => setIsSetupOpen(true)}
       />
 
@@ -1578,6 +1657,8 @@ export default function App() {
             serverBaseUrl={settings.serverBaseUrl}
             localServerReachable={localServerReachable}
             obsConnected={obsStatus.connected}
+            movePartsMode={movePartsMode}
+            animateBuildKey={animateBuildKey}
             chatMessages={chatMessages}
             selectedMessageId={selectedMessageId}
             isDemoRunning={isDemoRunning}
@@ -1604,6 +1685,8 @@ export default function App() {
             onToggleDemoChat={() => void handleToggleDemoChat()}
             onSendNextDemo={handleSendNextDemo}
             onToggleStageAspect={handleToggleStageAspect}
+            onToggleMoveParts={handleToggleMoveParts}
+            onReplayAnimateBuild={handleReplayAnimateBuild}
             onShowOverlay={handleShowOverlay}
             onHideOverlay={handleHideOverlay}
             onShowBuyLink={handleShowBuyLink}
@@ -1611,6 +1694,7 @@ export default function App() {
             onSceneGraphExtracted={handleSceneGraphExtracted}
             onTapSvgLabel={(lbl) => void handleTapSvgLabel(lbl)}
             onOpenSetup={() => setIsSetupOpen(true)}
+            onOpenHotkeys={() => setIsHotkeysOpen(true)}
             onCameraStateChange={(active, label) => {
               setHasActiveCamera(active);
               setActiveCameraLabel(label);
@@ -1695,6 +1779,11 @@ export default function App() {
         isOpen={isAddProductOpen}
         onClose={() => setIsAddProductOpen(false)}
         onCreateProduct={handleCreateProductFromModal}
+      />
+
+      <HotkeysModal
+        isOpen={isHotkeysOpen}
+        onClose={() => setIsHotkeysOpen(false)}
       />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />

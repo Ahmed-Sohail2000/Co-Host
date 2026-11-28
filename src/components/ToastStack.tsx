@@ -3,9 +3,8 @@
  *
  * Feature Overview:
  * Displays accessible, non-blocking toast notifications (`role="status"` /
- * `aria-live="polite"`) for F13 draw failures, Tavily search failures, Gemini
- * rate limits, or OBS sync confirmations—with an inline **Retry** button and
- * close button so the app never uses `window.alert()`.
+ * `aria-live="polite"`) in Daylight Light Mode and Studio Dark Mode with an
+ * inline **Retry** button and close button (never `window.alert()`).
  *
  * Use Cases:
  * - Giving hosts immediate recovery controls when an API call times out live.
@@ -44,20 +43,20 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
               : Info;
         const accentText =
           toast.tone === 'error'
-            ? 'text-[#FF4D5E]'
+            ? 'text-rose-600 dark:text-[#FF4D5E]'
             : toast.tone === 'success'
-              ? 'text-[#19E3C4]'
-              : 'text-[#FFB020]';
+              ? 'text-teal-600 dark:text-[#19E3C4]'
+              : 'text-amber-600 dark:text-[#FFB020]';
 
         return (
           <div
             key={toast.id}
             data-testid="cohost-toast"
-            className="cohost-glass-solid pointer-events-auto flex items-start gap-2.5 px-3.5 py-3 text-xs text-slate-100 shadow-2xl"
+            className="cohost-glass-solid cohost-panel-enter pointer-events-auto flex items-start gap-2.5 px-3.5 py-3 text-xs text-slate-900 shadow-2xl dark:text-slate-100"
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${accentText}`} aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <p className="leading-snug text-slate-100">{toast.message}</p>
+              <p className="leading-snug text-slate-800 dark:text-slate-100">{toast.message}</p>
               {toast.onRetry && (
                 <button
                   type="button"
@@ -65,7 +64,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                     toast.onRetry?.();
                     onDismiss(toast.id);
                   }}
-                  className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-[#19E3C4] px-2.5 py-1 text-[11px] font-bold text-slate-950 transition-opacity hover:opacity-90 cursor-pointer"
+                  className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-bold text-white transition-opacity hover:bg-teal-700 dark:bg-[#19E3C4] dark:text-slate-950 dark:hover:opacity-90 cursor-pointer"
                 >
                   <RotateCw className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>{toast.retryLabel || 'Retry'}</span>
@@ -76,7 +75,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
               type="button"
               aria-label="Dismiss notification"
               onClick={() => onDismiss(toast.id)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white cursor-pointer"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

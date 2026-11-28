@@ -50,6 +50,8 @@ interface LiveScreenProps {
   serverBaseUrl: string;
   localServerReachable: boolean;
   obsConnected: boolean;
+  movePartsMode: boolean;
+  animateBuildKey: number;
   // Chat props
   chatMessages: LiveChatMessage[];
   selectedMessageId: string | null;
@@ -87,6 +89,8 @@ interface LiveScreenProps {
   onToggleDemoChat: () => void;
   onSendNextDemo: () => void;
   onToggleStageAspect: (next: StageAspect) => void;
+  onToggleMoveParts: () => void;
+  onReplayAnimateBuild: () => void;
   onShowOverlay: () => void;
   onHideOverlay: () => void;
   onShowBuyLink: () => void;
@@ -94,6 +98,7 @@ interface LiveScreenProps {
   onSceneGraphExtracted: (graph: SceneGraph | null) => void;
   onTapSvgLabel: (label: SceneLabel) => void;
   onOpenSetup: () => void;
+  onOpenHotkeys: () => void;
   onCameraStateChange: (active: boolean, label: string) => void;
   onChangeAutoLevel: (level: AutoCohostLevel) => void;
   onCancelAutoSend: () => void;
@@ -158,8 +163,12 @@ export function LiveScreen(props: LiveScreenProps) {
             localServerReachable={props.localServerReachable}
             obsConnected={props.obsConnected}
             isSpeaking={props.isSpeaking}
+            movePartsMode={props.movePartsMode}
+            animateBuildKey={props.animateBuildKey}
             captureFrameRef={props.captureFrameRef}
             onToggleAspect={props.onToggleStageAspect}
+            onToggleMoveParts={props.onToggleMoveParts}
+            onReplayAnimateBuild={props.onReplayAnimateBuild}
             onShowOverlay={props.onShowOverlay}
             onHideOverlay={props.onHideOverlay}
             onShowBuyLink={props.onShowBuyLink}
@@ -216,6 +225,7 @@ export function LiveScreen(props: LiveScreenProps) {
         onPinProduct={props.onPinProduct}
         onReorderProducts={props.onReorderProducts}
         onOpenAddProduct={props.onOpenAddProduct}
+        onOpenHotkeys={props.onOpenHotkeys}
       />
     </div>
   );

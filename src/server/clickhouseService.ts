@@ -24,10 +24,12 @@
 import type {
   AnalyticsEventPayload,
   ClickHouseColumn,
+  ClickHouseInventoryItem,
   ClickHouseOverview,
   ClickHouseRecentEvent,
   EventKind,
   PartnerHealthItem,
+  Product,
   StatsRow,
 } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
@@ -63,9 +65,34 @@ const STATS_QUERY =
 
 const INSERT_QUERY = 'INSERT INTO cohost_events FORMAT JSONEachRow';
 
+const CREATE_INVENTORY_TABLE_QUERY =
+  'CREATE TABLE IF NOT EXISTS cohost_products (' +
+  'id String, sku String, name String, price String, stock_qty Int32, ' +
+  'category LowCardinality(String), buy_link String, facts_count UInt16, ' +
+  'languages String, has_svg UInt8, updated_at UInt64' +
+  ') ENGINE = ReplacingMergeTree(updated_at) ORDER BY (id)';
+
+const INSERT_INVENTORY_QUERY = 'INSERT INTO cohost_products FORMAT JSONEachRow';
+
+const INVENTORY_SCHEMA_COLUMNS: readonly ClickHouseColumn[] = [
+  { name: 'id', type: 'String', comment: 'Primary product identifier' },
+  { name: 'sku', type: 'String', comment: 'Seller inventory SKU' },
+  { name: 'name', type: 'String', comment: 'Product display title' },
+  { name: 'price', type: 'String', comment: 'Formatted live price' },
+  { name: 'stock_qty', type: 'Int32', comment: 'Units available in stock' },
+  { name: 'category', type: 'LowCardinality(String)', comment: 'Merchandising category' },
+  { name: 'buy_link', type: 'String', comment: 'Verified checkout URL' },
+  { name: 'facts_count', type: 'UInt16', comment: 'Seller-verified spec bullets' },
+  { name: 'languages', type: 'String', comment: 'F13 SVG language codes ready' },
+  { name: 'has_svg', type: 'UInt8', comment: '1 if F13 vector overlay ready' },
+  { name: 'updated_at', type: 'UInt64', comment: 'ReplacingMergeTree version ms' },
+];
+
 const MAX_MEMORY_EVENTS = 5000;
 const memoryEvents: CleanClickHouseEvent[] = [];
+const memoryInventory = new Map<string, ClickHouseInventoryItem>();
 let tableEnsured = false;
+let inventoryTableEnsured = false;
 
 /**
  * Validate and normalize `process.env.CLICKHOUSE_URL` (or `CLICKHOUSE_HOST`),
@@ -210,6 +237,141 @@ async function ensureClickHouseTable(): Promise<void> {
   logFunctionCall('ensureClickHouseTable');
   await queryClickHouse(CREATE_TABLE_QUERY);
   tableEnsured = true;
+}
+
+/**
+ * Idempotently ensure the `cohost_products` inventory table exists in ClickHouse Cloud.
+ */
+async function ensureInventoryTable(): Promise<void> {
+  if (inventoryTableEnsured) {
+    return;
+  }
+  logFunctionCall('ensureInventoryTable');
+  await queryClickHouse(CREATE_INVENTORY_TABLE_QUERY);
+  inventoryTableEnsured = true;
+}
+
+/**
+ * Normalize an incoming Product object into a strict `cohost_products` row.
+ * Exported as a pure function for deterministic unit testing.
+ *
+ * @param product - Partial product object from the seller catalog.
+ * @returns Sanitized `ClickHouseInventoryItem` row.
+ */
+export function cleanInventoryProduct(product: Partial<Product>): ClickHouseInventoryItem {
+  const cleanStr = (val: unknown, max = 200): string =>
+    String(val ?? '')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .trim()
+      .slice(0, max);
+
+  const id = cleanStr(product.id || product.name || 'item', 80).toLowerCase().replace(/\s+/g, '-');
+  const sku = cleanStr(product.sku || `SKU-${id.slice(0, 8).toUpperCase()}`, 40);
+  const svgLangs = product.svgs
+    ? Object.entries(product.svgs)
+        .filter(([, markup]) => typeof markup === 'string' && markup.includes('<svg'))
+        .map(([code]) => code)
+    : [];
+  const rawStock = Number(product.stockQty);
+  const stock_qty = Number.isFinite(rawStock) && rawStock >= 0 ? Math.floor(rawStock) : 12;
+
+  return {
+    id,
+    sku,
+    name: cleanStr(product.name || 'Untitled Product', 120),
+    price: cleanStr(product.price || '$0', 32),
+    stock_qty,
+    category: cleanStr(product.category || 'Live Catalog', 60),
+    buy_link: cleanStr(product.buyLink || '', 260),
+    facts_count: Array.isArray(product.facts) ? product.facts.filter(Boolean).length : 0,
+    languages: svgLangs.join(', '),
+    has_svg: svgLangs.length > 0 ? 1 : 0,
+    updated_at: Date.now(),
+  };
+}
+
+/**
+ * Upsert one or more seller catalog products into ClickHouse `cohost_products`
+ * (or the server's in-memory inventory map when ClickHouse is unconfigured).
+ *
+ * @param products - Array of catalog products to persist.
+ * @returns Destination (`'clickhouse'` or `'memory'`) and row count.
+ */
+export async function upsertClickHouseProducts(
+  products: Array<Partial<Product>>
+): Promise<{ ok: boolean; source: 'clickhouse' | 'memory'; count: number; error?: string }> {
+  const cleaned = products.slice(0, 100).map((p) => cleanInventoryProduct(p));
+  logFunctionCall('upsertClickHouseProducts', { count: cleaned.length });
+
+  for (const row of cleaned) {
+    memoryInventory.set(row.id, row);
+  }
+
+  if (!isClickHouseConfigured() || cleaned.length === 0) {
+    return { ok: true, source: 'memory', count: cleaned.length };
+  }
+
+  try {
+    await ensureInventoryTable();
+    const jsonEachRow = cleaned.map((r) => JSON.stringify(r)).join('\n');
+    await queryClickHouse(INSERT_INVENTORY_QUERY, jsonEachRow);
+    return { ok: true, source: 'clickhouse', count: cleaned.length };
+  } catch (err) {
+    return {
+      ok: false,
+      source: 'memory',
+      count: cleaned.length,
+      error: err instanceof Error ? err.message : 'ClickHouse inventory sync failed',
+    };
+  }
+}
+
+/**
+ * Fetch the latest deduplicated product inventory rows from ClickHouse
+ * (`cohost_products FINAL`) or the server's in-memory fallback map.
+ *
+ * @returns Source indicator and array of `ClickHouseInventoryItem` rows.
+ */
+export async function fetchClickHouseInventory(): Promise<{
+  source: 'clickhouse' | 'memory';
+  items: ClickHouseInventoryItem[];
+  error?: string;
+}> {
+  logFunctionCall('fetchClickHouseInventory');
+  if (isClickHouseConfigured()) {
+    try {
+      await ensureInventoryTable();
+      const rawText = await queryClickHouse(
+        'SELECT id, sku, name, price, stock_qty, category, buy_link, facts_count, languages, has_svg, updated_at ' +
+          'FROM cohost_products FINAL ORDER BY updated_at DESC LIMIT 50 FORMAT JSON'
+      );
+      const parsed = JSON.parse(rawText) as { data?: Array<Partial<ClickHouseInventoryItem>> };
+      const items: ClickHouseInventoryItem[] = (parsed.data ?? []).map((row) => ({
+        id: String(row.id ?? ''),
+        sku: String(row.sku ?? ''),
+        name: String(row.name ?? ''),
+        price: String(row.price ?? ''),
+        stock_qty: Number(row.stock_qty ?? 0),
+        category: String(row.category ?? 'Live Catalog'),
+        buy_link: String(row.buy_link ?? ''),
+        facts_count: Number(row.facts_count ?? 0),
+        languages: String(row.languages ?? ''),
+        has_svg: Number(row.has_svg ?? 0),
+        updated_at: Number(row.updated_at ?? Date.now()),
+      }));
+      return { source: 'clickhouse', items };
+    } catch (err) {
+      return {
+        source: 'memory',
+        items: Array.from(memoryInventory.values()).sort((a, b) => b.updated_at - a.updated_at),
+        error: err instanceof Error ? err.message : 'ClickHouse inventory query failed',
+      };
+    }
+  }
+  return {
+    source: 'memory',
+    items: Array.from(memoryInventory.values()).sort((a, b) => b.updated_at - a.updated_at),
+  };
 }
 
 /**
@@ -452,6 +614,8 @@ export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
         blocked: Number(ev.blocked ?? 0),
       }));
 
+      const inventory = await fetchClickHouseInventory();
+
       return {
         source: 'clickhouse',
         tableName: 'cohost_events',
@@ -461,6 +625,10 @@ export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
         columns,
         kindCounts,
         recentEvents,
+        inventoryTableName: 'cohost_products',
+        inventoryEngine: 'ReplacingMergeTree(updated_at)',
+        inventoryColumns: [...INVENTORY_SCHEMA_COLUMNS],
+        inventoryItems: inventory.items,
       };
     } catch {
       // Fall through cleanly to memory overview.
@@ -492,6 +660,12 @@ export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
         language: ev.language,
         blocked: ev.blocked,
       })),
+    inventoryTableName: 'cohost_products',
+    inventoryEngine: 'ReplacingMergeTree(updated_at)',
+    inventoryColumns: [...INVENTORY_SCHEMA_COLUMNS],
+    inventoryItems: Array.from(memoryInventory.values()).sort(
+      (a, b) => b.updated_at - a.updated_at
+    ),
   };
 }
 

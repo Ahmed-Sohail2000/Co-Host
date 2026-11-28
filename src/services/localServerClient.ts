@@ -251,10 +251,12 @@ let pendingStateTimer: ReturnType<typeof setTimeout> | null = null;
  */
 export async function pushOverlayState(
   baseUrl: string,
-  state: OverlayStatePayload
+  state: OverlayStatePayload,
+  mirrorLocal = false
 ): Promise<{ v: number }> {
   logFunctionCall('pushOverlayState', {
     baseUrl,
+    mirrorLocal,
     visible: state.visible,
     product: state.product.name,
     svgId: state.svgId ?? null,
@@ -281,19 +283,54 @@ export async function pushOverlayState(
   }
   lastStatePushAt = Date.now();
 
-  const res = await fetchWithTimeout(
-    `${baseUrl}/api/state`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(state),
-    },
-    APP_CONFIG.localServer.standardTimeoutMs
-  );
-  if (!res.ok) {
-    throw new Error(`Overlay sync failed (HTTP ${res.status})`);
+  // Always push to Co-Host's built-in OBS Browser Source relay (/api/obs/state -> /obs/overlay).
+  let builtInVersion = 0;
+  try {
+    const builtInRes = await fetchWithTimeout(
+      '/api/obs/state',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state),
+      },
+      6000
+    );
+    if (builtInRes.ok) {
+      const builtInJson = (await builtInRes.json()) as { v?: number };
+      builtInVersion = builtInJson.v ?? 1;
+    }
+  } catch {
+    // Non-fatal if same-origin relay is briefly unavailable.
   }
-  return (await res.json()) as { v: number };
+
+  if (!mirrorLocal) {
+    return { v: builtInVersion || 1 };
+  }
+
+  // Mirror to the optional external local server (:8013) only when connected.
+  try {
+    const res = await fetchWithTimeout(
+      `${baseUrl}/api/state`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state),
+      },
+      4500
+    );
+    if (res.ok) {
+      return (await res.json()) as { v: number };
+    }
+  } catch {
+    if (builtInVersion > 0) {
+      return { v: builtInVersion };
+    }
+  }
+
+  if (builtInVersion > 0) {
+    return { v: builtInVersion };
+  }
+  throw new Error('Could not sync overlay state to built-in OBS relay or local server.');
 }
 
 /**

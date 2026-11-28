@@ -32,9 +32,13 @@ import type {
   AikidoAuditReport,
   AikidoScanReport,
   AnalyticsEventPayload,
+  ClickHouseInventoryItem,
   ClickHouseOverview,
+  F13DrawOptions,
+  F13DrawResponse,
   PartnerHealthItem,
   PartnerStatusReport,
+  Product,
   StatsRow,
   SupportedLang,
   TavilySearchResult,
@@ -43,10 +47,12 @@ import type {
 import { logFunctionCall } from '../utils/logger';
 import {
   checkServerConnection,
+  drawWithF13,
   fetchStats,
   postAnalyticsEvent,
   searchTavily,
 } from './localServerClient';
+import { sanitizeSvgString } from './svgSanitizer';
 
 export type StatsSourceKind = 'clickhouse' | 'local-server' | 'memory';
 
@@ -100,34 +106,42 @@ export async function fetchPartnerStatus(
         }
         return (await res.json()) as {
           gemini: PartnerHealthItem;
+          f13?: PartnerHealthItem;
           tavily: PartnerHealthItem;
           gradium: PartnerHealthItem;
           clickhouse: PartnerHealthItem;
+          aikido?: PartnerHealthItem;
         };
       })
       .catch((err) => {
         const msg = err instanceof Error ? err.message : 'Status check failed';
         return {
           gemini: fallbackFail('unavailable', msg),
+          f13: fallbackFail('offline', msg),
           tavily: fallbackFail('unavailable', msg),
           gradium: fallbackFail('browser voice', 'Using browser speechSynthesis.'),
           clickhouse: fallbackFail('memory', 'Using in-memory fallback.'),
+          aikido: fallbackFail('audit unavailable', msg),
         };
       }),
     checkServerConnection(localServerBaseUrl),
   ]);
 
-  const f13: PartnerHealthItem = f13Probe.reachable
-    ? {
-        ok: true,
-        mode: 'local server',
-        detail: `Connected to ${localServerBaseUrl} (overlay v${f13Probe.version ?? 0}).`,
-      }
-    : {
-        ok: false,
-        mode: 'offline',
-        detail: `Local server unreachable at ${localServerBaseUrl} (${f13Probe.error ?? 'offline'}).`,
-      };
+  const f13: PartnerHealthItem = serverStatus.f13?.ok
+    ? serverStatus.f13
+    : f13Probe.reachable
+      ? {
+          ok: true,
+          mode: 'local server :8013',
+          detail: `Connected to local F13 proxy at ${localServerBaseUrl} (v${f13Probe.version ?? 0}).`,
+        }
+      : {
+          ok: false,
+          mode: serverStatus.f13?.mode || 'configure key or :8013',
+          detail:
+            serverStatus.f13?.detail ||
+            `Set ESPRESSO_API_KEY in server secrets or run local server at ${localServerBaseUrl}.`,
+        };
 
   return {
     gemini: serverStatus.gemini,
@@ -135,6 +149,170 @@ export async function fetchPartnerStatus(
     tavily: serverStatus.tavily,
     gradium: serverStatus.gradium,
     clickhouse: serverStatus.clickhouse,
+    aikido: serverStatus.aikido,
+  };
+}
+
+/**
+ * Generate a labelled F13 Espresso SVG (plus optional 1:1 raster PNG when
+ * `photo: true`) using the server-side F13 Espresso Cloud proxy first
+ * (`POST /api/partners/f13/draw`), seamlessly falling back to the seller's
+ * local server (`POST <baseUrl>/api/draw`) when `ESPRESSO_API_KEY` is unset.
+ *
+ * @param localServerBaseUrl - Normalized local Co-Host server URL.
+ * @param options - F13 draw options (text, optional imageDataUrl, labels, 55-lang code, photo).
+ * @param onTickSeconds - Optional elapsed seconds callback.
+ * @returns Sanitized `F13DrawResponse`.
+ */
+export async function drawWithF13CloudOrLocal(
+  localServerBaseUrl: string,
+  options: F13DrawOptions,
+  onTickSeconds?: (elapsedSec: number) => void
+): Promise<F13DrawResponse> {
+  logFunctionCall('drawWithF13CloudOrLocal', {
+    language: options.language ?? 'en',
+    labels: options.labels !== false,
+    photo: Boolean(options.photo),
+    hasImage: Boolean(options.imageDataUrl),
+  });
+
+  const startedAt = Date.now();
+  const tickTimer = onTickSeconds
+    ? window.setInterval(() => {
+        onTickSeconds(Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
+      }, 500)
+    : null;
+
+  try {
+    try {
+      const res = await fetchPartnerEndpoint(
+        '/api/partners/f13/draw',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(options),
+        },
+        APP_CONFIG.f13Espresso.timeoutMs
+      );
+      const data = (await res.json().catch(() => ({}))) as Partial<F13DrawResponse> & {
+        configured?: boolean;
+        error?: string;
+      };
+      if (res.ok && data.svg) {
+        return {
+          svg: sanitizeSvgString(data.svg),
+          photoDataUrl: data.photoDataUrl ?? null,
+          photoWidth: data.photoWidth ?? null,
+          photoHeight: data.photoHeight ?? null,
+          seconds: data.seconds ?? Number(((Date.now() - startedAt) / 1000).toFixed(1)),
+          source: 'f13-cloud',
+          language: data.language || options.language || 'en',
+        };
+      }
+      if (data.configured === true && data.error) {
+        throw new Error(data.error);
+      }
+    } catch (cloudErr) {
+      // Only fall back to local :8013 when ESPRESSO_API_KEY is not configured on the server.
+      if (cloudErr instanceof Error && !/not configured/i.test(cloudErr.message)) {
+        // Check if local server is reachable before rethrowing cloud error.
+        const probe = await checkServerConnection(localServerBaseUrl);
+        if (!probe.reachable) {
+          throw cloudErr;
+        }
+      }
+    }
+
+    const local = await drawWithF13(
+      localServerBaseUrl,
+      {
+        request: options.request,
+        labels: options.labels !== false,
+        language: (options.language || 'en') as SupportedLang,
+        image: options.imageDataUrl,
+      },
+      undefined
+    );
+
+    return {
+      svg: local.svg,
+      photoDataUrl: null,
+      seconds: local.seconds,
+      source: 'local-server',
+      language: options.language || 'en',
+      cacheId: local.cacheId,
+    };
+  } finally {
+    if (tickTimer !== null) {
+      window.clearInterval(tickTimer);
+    }
+  }
+}
+
+/**
+ * Sync the seller's catalog products into ClickHouse `cohost_products`
+ * (`POST /api/partners/inventory`).
+ *
+ * @param products - Array of catalog `Product` entries.
+ * @returns Destination (`'clickhouse'` or `'memory'`) and synced count.
+ */
+export async function syncProductInventoryClient(
+  products: Product[]
+): Promise<{ ok: boolean; source: 'clickhouse' | 'memory'; count: number }> {
+  logFunctionCall('syncProductInventoryClient', { count: products.length });
+  try {
+    const res = await fetchPartnerEndpoint(
+      '/api/partners/inventory',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          products: products.map((p) => ({
+            id: p.id,
+            sku: p.sku,
+            name: p.name,
+            price: p.price,
+            stockQty: p.stockQty,
+            category: p.category,
+            buyLink: p.buyLink,
+            facts: p.facts,
+            svgs: Object.fromEntries(
+              Object.entries(p.svgs)
+                .filter(([, v]) => Boolean(v))
+                .map(([k]) => [k, '<svg/>'])
+            ),
+          })),
+        }),
+      },
+      10_000
+    );
+    if (!res.ok) {
+      return { ok: false, source: 'memory', count: 0 };
+    }
+    return (await res.json()) as { ok: boolean; source: 'clickhouse' | 'memory'; count: number };
+  } catch {
+    return { ok: false, source: 'memory', count: 0 };
+  }
+}
+
+/**
+ * Fetch deduplicated product inventory rows from ClickHouse `cohost_products`
+ * (`GET /api/partners/inventory`).
+ *
+ * @returns Source (`'clickhouse'` or `'memory'`) and inventory rows.
+ */
+export async function fetchProductInventoryClient(): Promise<{
+  source: 'clickhouse' | 'memory';
+  items: ClickHouseInventoryItem[];
+}> {
+  logFunctionCall('fetchProductInventoryClient');
+  const res = await fetchPartnerEndpoint('/api/partners/inventory', { method: 'GET' }, 10_000);
+  if (!res.ok) {
+    throw new Error(`Inventory fetch failed (HTTP ${res.status})`);
+  }
+  return (await res.json()) as {
+    source: 'clickhouse' | 'memory';
+    items: ClickHouseInventoryItem[];
   };
 }
 

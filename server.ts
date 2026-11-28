@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { createGeminiRouter } from './src/server/geminiRoutes';
+import { createObsRelayRouter } from './src/server/obsRelayService';
 import { createPartnerRouter } from './src/server/partnerRoutes';
 import { logFunctionCall } from './src/utils/logger';
 
@@ -63,9 +64,10 @@ async function startServer(): Promise<void> {
   // Allow up to 12 MB JSON bodies to handle webcam frame captures safely.
   app.use(express.json({ limit: '12mb' }));
 
-  // Mount server-side Gemini and partner secret endpoints.
+  // Mount server-side Gemini, partner secret endpoints, and built-in OBS Browser Source relay.
   app.use('/api/gemini', createGeminiRouter());
   app.use('/api/partners', createPartnerRouter());
+  app.use(createObsRelayRouter());
 
   // Lightweight health endpoint.
   app.get('/api/health', (_req, res) => {

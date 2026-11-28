@@ -3,38 +3,114 @@
  *
  * Feature Overview:
  * Consolidates every tunable constant across the Co-Host frontend and Express
- * backend into a single source of truth: Gemini model IDs, Gradium REST TTS
- * settings, default local server URL (`http://127.0.0.1:8013`), OBS WebSocket
- * defaults (`ws://127.0.0.1:4455`), F13 draw timeouts and retry policy,
- * supported overlay/viewer languages, chat security caps, duplicate-question
- * grouping, camera co-host frame cadence (768x768 JPEG 0.7, 3-frame product
- * switch, 2-frame part spotlight), stage motion budgets, and partner credits.
+ * backend into a single source of truth: Gemini model IDs, F13 Espresso API
+ * endpoint (`https://ls-espresso-openai-yezmxbhcwq-ew.a.run.app/v1`), all 55
+ * official F13 Espresso language codes, Gradium REST TTS settings, built-in
+ * OBS Browser Source relay settings, local server URL (`http://127.0.0.1:8013`),
+ * OBS WebSocket defaults (`ws://127.0.0.1:4455`), F13 draw timeouts and retry
+ * policy, chat security caps, camera co-host frame cadence, hotkey definitions,
+ * and partner credits.
  *
  * Use Cases:
- * - Adjusting model selection, timeouts, or broadcast thresholds from one place.
+ * - Adjusting model selection, F13 Espresso languages, or timeouts from one file.
  * - Keeping client and server safety limits synchronized across Express and SPA.
- * - Driving consistent dark glass broadcast colors (`#19E3C4`, `#FFB020`, `#FF4D5E`).
+ * - Driving consistent Daylight Light Mode colors and broadcast spotlight accents.
  */
 
-import type { DemoChatItem, PartnerCredit, SupportedLang } from '../types/cohost';
+import type { DemoChatItem, F13LanguageOption, PartnerCredit, SupportedLang } from '../types/cohost';
+
+/** All 55 official F13 Espresso API language codes (from F13 Espresso API docs). */
+export const F13_ALL_LANGUAGES: readonly F13LanguageOption[] = [
+  { code: 'en', label: 'English', region: 'Global' },
+  { code: 'fr', label: 'French (Français)', region: 'Western Europe' },
+  { code: 'de', label: 'German (Deutsch)', region: 'Western Europe' },
+  { code: 'es', label: 'Spanish (Español)', region: 'Western Europe' },
+  { code: 'it', label: 'Italian (Italiano)', region: 'Western Europe' },
+  { code: 'pt-PT', label: 'Portuguese (Portugal)', region: 'Western Europe' },
+  { code: 'pt-BR', label: 'Portuguese (Brazil)', region: 'Americas' },
+  { code: 'nl', label: 'Dutch (Nederlands)', region: 'Western Europe' },
+  { code: 'ca', label: 'Catalan (Català)', region: 'Western Europe' },
+  { code: 'eu', label: 'Basque (Euskara)', region: 'Western Europe' },
+  { code: 'gl', label: 'Galician (Galego)', region: 'Western Europe' },
+  { code: 'cy', label: 'Welsh (Cymraeg)', region: 'Western Europe' },
+  { code: 'ga', label: 'Irish (Gaeilge)', region: 'Western Europe' },
+  { code: 'mt', label: 'Maltese (Malti)', region: 'Western Europe' },
+  { code: 'sv', label: 'Swedish (Svenska)', region: 'Nordic' },
+  { code: 'da', label: 'Danish (Dansk)', region: 'Nordic' },
+  { code: 'nb', label: 'Norwegian Bokmål', region: 'Nordic' },
+  { code: 'fi', label: 'Finnish (Suomi)', region: 'Nordic' },
+  { code: 'is', label: 'Icelandic (Íslenska)', region: 'Nordic' },
+  { code: 'pl', label: 'Polish (Polski)', region: 'Central & Eastern Europe' },
+  { code: 'cs', label: 'Czech (Čeština)', region: 'Central & Eastern Europe' },
+  { code: 'sk', label: 'Slovak (Slovenčina)', region: 'Central & Eastern Europe' },
+  { code: 'hu', label: 'Hungarian (Magyar)', region: 'Central & Eastern Europe' },
+  { code: 'sl', label: 'Slovenian (Slovenščina)', region: 'Central & Eastern Europe' },
+  { code: 'hr', label: 'Croatian (Hrvatski)', region: 'Central & Eastern Europe' },
+  { code: 'ro', label: 'Romanian (Română)', region: 'Central & Eastern Europe' },
+  { code: 'et', label: 'Estonian (Eesti)', region: 'Baltic' },
+  { code: 'lv', label: 'Latvian (Latviešu)', region: 'Baltic' },
+  { code: 'lt', label: 'Lithuanian (Lietuvių)', region: 'Baltic' },
+  { code: 'bg', label: 'Bulgarian (Български)', region: 'Balkans & East' },
+  { code: 'sr', label: 'Serbian Cyrillic (Српски)', region: 'Balkans & East' },
+  { code: 'sr-Latn', label: 'Serbian Latin (Srpski)', region: 'Balkans & East' },
+  { code: 'bs', label: 'Bosnian (Bosanski)', region: 'Balkans & East' },
+  { code: 'mk', label: 'Macedonian (Македонски)', region: 'Balkans & East' },
+  { code: 'sq', label: 'Albanian (Shqip)', region: 'Balkans & East' },
+  { code: 'el', label: 'Greek (Ελληνικά)', region: 'Mediterranean' },
+  { code: 'tr', label: 'Turkish (Türkçe)', region: 'Mediterranean' },
+  { code: 'uk', label: 'Ukrainian (Українська)', region: 'Eastern Europe' },
+  { code: 'ru', label: 'Russian (Русский)', region: 'Eastern Europe' },
+  { code: 'be', label: 'Belarusian (Беларуская)', region: 'Eastern Europe' },
+  { code: 'zh-Hans', label: 'Chinese Simplified (简体中文)', region: 'East Asia' },
+  { code: 'zh-Hant', label: 'Chinese Traditional (繁體中文)', region: 'East Asia' },
+  { code: 'ja', label: 'Japanese (日本語)', region: 'East Asia' },
+  { code: 'ko', label: 'Korean (한국어)', region: 'East Asia' },
+  { code: 'id', label: 'Indonesian (Bahasa Indonesia)', region: 'Southeast Asia' },
+  { code: 'ms', label: 'Malay (Bahasa Melayu)', region: 'Southeast Asia' },
+  { code: 'fil', label: 'Filipino (Tagalog)', region: 'Southeast Asia' },
+  { code: 'vi', label: 'Vietnamese (Tiếng Việt)', region: 'Southeast Asia' },
+  { code: 'th', label: 'Thai (ไทย)', region: 'Southeast Asia' },
+  { code: 'hi', label: 'Hindi (हिन्दी)', region: 'South Asia' },
+  { code: 'bn', label: 'Bengali (বাংলা)', region: 'South Asia' },
+  { code: 'ar', label: 'Arabic (العربية)', region: 'Middle East' },
+  { code: 'fa', label: 'Persian (فارسی)', region: 'Middle East' },
+  { code: 'ur', label: 'Urdu (اردو)', region: 'South Asia' },
+  { code: 'he', label: 'Hebrew (עברית)', region: 'Middle East' },
+];
 
 export const APP_CONFIG = {
   appName: 'Co-Host',
+  defaultTheme: 'light' as 'light' | 'dark',
   storageKeys: {
     products: 'cohost.products.v1',
-    settings: 'cohost.settings.v1',
+    settings: 'cohost.settings.v2',
     obsPasswordSession: 'cohost.obs.ws.password',
   },
   themeColors: {
-    teal: '#19E3C4',
-    amber: '#FFB020',
-    red: '#FF4D5E',
-    glassBg: 'rgba(12,14,20,0.72)',
+    teal: '#0D9488',
+    tealBright: '#19E3C4',
+    amber: '#D97706',
+    red: '#E11D48',
+    canvasLight: '#F6F8FB',
+    canvasDark: '#07090E',
   },
   gemini: {
-    /** Fast, high-accuracy Gemini 4 model for JSON guard, Q&A, audio tour, and vision. */
+    /** Fast, frontier Gemini 4 model for prompt curation, JSON guard, Q&A, audio tour, and vision. */
     model: 'gemini-4-hydrogen',
     userAgent: 'aistudio-build',
+  },
+  f13Espresso: {
+    /** Official F13 Espresso OpenAI-compatible API base URL (from attached docs). */
+    baseUrl: 'https://ls-espresso-openai-yezmxbhcwq-ew.a.run.app/v1',
+    model: 'espresso',
+    timeoutMs: 300_000,
+    healthTimeoutMs: 10_000,
+    maxRequestChars: 8000,
+    maxImageBytes: 5 * 1024 * 1024,
+    retryOnStatus: [502, 504] as readonly number[],
+    rateLimitStatus: 429,
+    maxRetries: 1,
+    defaultLanguage: 'en',
   },
   gradium: {
     /** Official Gradium REST TTS endpoint (global auto-routing; EU/US override via GRADIUM_TTS_URL). */
@@ -57,6 +133,16 @@ export const APP_CONFIG = {
     /** Debounce/throttle ceiling for POST /api/state: at most 5 requests/second (200 ms). */
     stateMinIntervalMs: 200,
   },
+  obsBrowserSource: {
+    docsUrl: 'https://obsproject.com/browser-source',
+    builtInPath: '/obs/overlay',
+    verticalWidth: 1080,
+    verticalHeight: 1920,
+    landscapeWidth: 1920,
+    landscapeHeight: 1080,
+    customCss:
+      'body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }',
+  },
   obsWebSocket: {
     defaultUrl: 'ws://127.0.0.1:4455',
     defaultOverlaySourceName: 'Co-Host Overlay',
@@ -72,6 +158,16 @@ export const APP_CONFIG = {
     maxVisibleMessages: 50,
     defaultYoutubePollMs: 5000,
   },
+  hotkeys: [
+    { key: '1 – 9', action: 'Pin product by slot number from the Show Tray' },
+    { key: 'Space', action: 'Show or hide the live F13 SVG overlay in OBS' },
+    { key: 'Enter', action: 'Send & speak the drafted Co-Host answer' },
+    { key: 'A', action: 'Replay progressive animated SVG stroke build' },
+    { key: 'M', action: 'Toggle Move SVG Parts mode (drag labels & shapes)' },
+    { key: 'T', action: 'Start or stop the 30-second accessible Audio Tour' },
+    { key: 'Esc', action: 'Hide overlay card or close active drawer/modal' },
+    { key: '?', action: 'Open or close this keyboard shortcuts guide' },
+  ] as readonly { key: string; action: string }[],
   languages: [
     { code: 'en', label: 'English', nativeName: 'English', bcp47: 'en-US' },
     { code: 'de', label: 'German', nativeName: 'Deutsch', bcp47: 'de-DE' },
@@ -85,6 +181,7 @@ export const APP_CONFIG = {
     nativeName: string;
     bcp47: string;
   }[],
+  f13Languages: F13_ALL_LANGUAGES,
   security: {
     maxMessageLength: 300,
     maxViewerNameLength: 30,
@@ -95,7 +192,6 @@ export const APP_CONFIG = {
     answerMaxChars: 140,
   },
   autoCohost: {
-    /** 1 frame every 2 seconds for generateContent fallback (<= 1 FPS ceiling). */
     intervalMs: 2000,
     confidenceThreshold: 0.75,
     consecutiveReadingsRequired: 3,
@@ -165,15 +261,15 @@ export const APP_CONFIG = {
   partners: [
     {
       name: 'F13 Espresso',
-      role: 'Vector Overlays & Charts',
+      role: 'Vector Overlays, Photo Mode & 55 Languages',
       summary:
-        'Turns each product photo into a precise labelled SVG with real text and leader lines in up to 55 languages so Co-Host can spotlight exact parts on OBS.',
+        'Turns text prompts or reference product photos into labelled, movable, animated SVG drawings, textbook diagrams, charts, and maps across 55 official languages with optional 1:1 photo cross-fade.',
     },
     {
       name: 'Gemini',
-      role: 'Vision, Guard & Reasoning',
+      role: 'Frontier Prompt Curator, Vision & Guard',
       summary:
-        'Guards viewer chat, detects questions, maps answers strictly to scene-graph labels, watches the product camera at 1 FPS, and scripts 30-second audio descriptions.',
+        'Curates optimal F13 Espresso SVG prompts from text or video frames, guards viewer chat, maps answers strictly to scene-graph labels, watches camera frames, and scripts 30-second audio tours.',
     },
     {
       name: 'Gradium',
@@ -189,32 +285,32 @@ export const APP_CONFIG = {
     },
     {
       name: 'ClickHouse',
-      role: 'MergeTree Event Store',
+      role: 'Product Inventory & Event Analytics',
       summary:
-        'Stores every viewer question, part highlight, audio description, and blocked attack in cohost_events to power live Show Tray counts and Analytics.',
+        'Persists the seller product catalog in cohost_products (ReplacingMergeTree) and live viewer events in cohost_events (MergeTree) for real-time Show Tray counts and Analytics.',
     },
     {
       name: 'Aikido',
-      role: 'File & SVG Security Scan',
+      role: 'SCA Lockfile, File & SVG Security Scan',
       summary:
-        'Verifies zero leaked secrets, strict SVG sanitization, text-only chat rendering, dual-layer prompt guards, and server-only API key boundaries.',
+        'Verifies committed package-lock.json SCA hygiene, zero leaked secrets, strict SVG sanitization, text-only chat rendering, and server-only API key boundaries.',
     },
   ] as readonly PartnerCredit[],
   securityMeasures: [
     {
-      title: 'Strict SVG Sanitization',
+      title: 'Strict SVG Sanitization & DOMParser Rendering',
       detail:
-        'Removes script, foreignObject, iframe, object, embed, anchor tags, inline on* handlers, javascript: URIs, and external href attributes before mounting any F13 or uploaded SVG.',
+        'Removes script, foreignObject, iframe, object, embed, anchor tags, inline on* handlers, javascript: URIs, and external href attributes before mounting any F13 SVG in Studio or OBS.',
     },
     {
-      title: 'Text-Only Chat & Answer Rendering',
+      title: 'Text-Only Chat, Answer & OBS Rendering',
       detail:
-        'Renders all viewer messages, handles, AI answers, and buy links strictly as text nodes (never innerHTML) and caps chat inputs at 300 characters.',
+        'Renders all viewer messages, handles, AI answers, and OBS overlay cards strictly as text nodes (never innerHTML) and caps chat inputs at 300 characters.',
     },
     {
-      title: 'Per-Viewer Rate Limiting',
+      title: 'Committed Lockfile (SCA) & Per-Viewer Rate Limiting',
       detail:
-        'Limits each viewer handle to 1 message every 3 seconds to prevent chat flooding and excessive AI/TTS traffic.',
+        'Ships a complete package-lock.json for Aikido Software Composition Analysis and rate-limits each viewer handle to 1 message every 3 seconds.',
     },
     {
       title: 'Dual-Layer Prompt-Injection Guard',
@@ -224,7 +320,7 @@ export const APP_CONFIG = {
     {
       title: 'Server-Only Key Boundaries',
       detail:
-        'Reads Gemini, Tavily, Gradium, ClickHouse, and YouTube secrets strictly on the Express backend from environment variables; OBS WebSocket passwords stay strictly in sessionStorage.',
+        'Reads Gemini, F13 Espresso, Tavily, Gradium, ClickHouse, and YouTube secrets strictly on the Express backend from environment variables; OBS WebSocket passwords stay strictly in sessionStorage.',
     },
   ] as readonly { title: string; detail: string }[],
 } as const;

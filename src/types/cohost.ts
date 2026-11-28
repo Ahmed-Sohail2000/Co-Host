@@ -2,16 +2,30 @@
  * Domain Type Definitions for Co-Host
  *
  * Feature Overview:
- * Defines all TypeScript interfaces shared across the Co-Host broadcast studio,
- * deterministic scene-graph engine, live chat queue, OBS overlay/WebSocket state,
- * camera co-host watcher, security guards, and server-side AI/partner endpoints.
+ * Defines all TypeScript interfaces shared across the Co-Host Daylight studio,
+ * F13 Espresso API (text/image/photo/55-language SVGs), Gemini F13 prompt
+ * curator, interactive movable SVG parts, built-in OBS Browser Source relay,
+ * ClickHouse product inventory (`cohost_products`) & analytics (`cohost_events`),
+ * live chat queue, security guards, and server-side partner endpoints.
  *
  * Use Cases:
- * - Ensuring strict type safety across the 3-column Live studio, mobile sheet,
- *   Show Tray drag-to-reorder, Setup drawer, ClickHouse dashboard, and Aikido scanner.
+ * - Ensuring strict type safety across the 3-column Live studio, F13 Vector
+ *   Studio, OBS Browser Source relay, ClickHouse Inventory + Events dashboard,
+ *   and Aikido security audit.
  */
 
 export type SupportedLang = 'en' | 'de' | 'tr' | 'ar' | 'fr' | 'es';
+
+/** Any of the 55 official F13 Espresso API language codes (e.g. 'en', 'zh-Hans', 'pt-BR', 'ja', 'ko'). */
+export type F13LanguageCode = string;
+
+export type F13DrawingKind = 'drawing' | 'diagram' | 'chart' | 'map';
+
+export interface F13LanguageOption {
+  code: F13LanguageCode;
+  label: string;
+  region: string;
+}
 
 export type ActiveScreen = 'live' | 'products' | 'dashboard' | 'credits';
 
@@ -41,12 +55,64 @@ export interface Product {
   price: string;
   buyLink: string;
   facts: string[];
+  sku?: string;
+  stockQty?: number;
+  category?: string;
   photoDataUrl?: string;
+  /** Optional 1:1 aligned PNG data URL returned by F13 Espresso when `photo: true`. */
+  generatedPhotoDataUrl?: string;
+  /** Last F13 curated prompt used to generate this product's SVG. */
+  curatedPrompt?: string;
   webSources?: string[];
   /** Cached F13 drawing ID from local server (`GET /api/cache/{id}`). */
   svgId?: string;
   drawStatus?: ProductDrawStatus;
-  svgs: Partial<Record<SupportedLang, string>>;
+  /** Supports quick 6 UI languages plus any of the 55 F13 Espresso language codes. */
+  svgs: Record<string, string | undefined>;
+}
+
+export interface F13DrawOptions {
+  request: string;
+  labels?: boolean;
+  language?: F13LanguageCode;
+  photo?: boolean;
+  imageDataUrl?: string;
+  kind?: F13DrawingKind;
+}
+
+export interface F13DrawResponse {
+  svg: string;
+  photoDataUrl?: string | null;
+  photoWidth?: number | null;
+  photoHeight?: number | null;
+  seconds: number;
+  source: 'f13-cloud' | 'local-server';
+  language: string;
+  cacheId?: string;
+}
+
+export interface CuratedF13PromptResult {
+  prompt: string;
+  kind: F13DrawingKind;
+  labels: boolean;
+  language: F13LanguageCode;
+  photo: boolean;
+  suggestedLabels: string[];
+  rationale: string;
+}
+
+export interface ClickHouseInventoryItem {
+  id: string;
+  sku: string;
+  name: string;
+  price: string;
+  stock_qty: number;
+  category: string;
+  buy_link: string;
+  facts_count: number;
+  languages: string;
+  has_svg: number;
+  updated_at: number;
 }
 
 export interface CoHostSettings {
@@ -128,8 +194,10 @@ export interface OverlayStatePayload {
   card: OverlayCardPayload | null;
   chat?: OverlayPinnedChat | null;
   askedBy: string | null;
-  lang: SupportedLang;
+  lang: F13LanguageCode;
   layout?: StageAspect;
+  animateBuild?: boolean;
+  photoDataUrl?: string | null;
 }
 
 export interface LiveChatMessage {
@@ -143,10 +211,8 @@ export interface LiveChatMessage {
   language: SupportedLang;
   status: ChatMessageStatus;
   isQuestion: boolean;
-  /** Duplicate count when identical normalized questions are grouped (e.g. x4). */
   duplicateCount: number;
   guardReason?: string;
-  /** Drafted Gemini evaluation attached to this message for the Composer. */
   draft?: ChatDraftAnswer | null;
 }
 
@@ -324,6 +390,7 @@ export interface PartnerStatusReport {
   tavily: PartnerHealthItem;
   gradium: PartnerHealthItem;
   clickhouse: PartnerHealthItem;
+  aikido?: PartnerHealthItem;
 }
 
 export interface ExtractedVideoProduct {
@@ -366,6 +433,10 @@ export interface ClickHouseOverview {
   columns: ClickHouseColumn[];
   kindCounts: Record<EventKind, number>;
   recentEvents: ClickHouseRecentEvent[];
+  inventoryTableName?: string;
+  inventoryEngine?: string;
+  inventoryColumns?: ClickHouseColumn[];
+  inventoryItems?: ClickHouseInventoryItem[];
 }
 
 export interface AikidoFinding {

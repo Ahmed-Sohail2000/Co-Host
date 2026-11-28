@@ -27,10 +27,17 @@ import { logFunctionCall } from '../utils/logger';
 import { auditProjectWorkspace, scanFileContent } from './aikidoScanner';
 import {
   checkClickHouseHealth,
+  fetchClickHouseInventory,
   fetchClickHouseOverview,
   fetchClickHouseStats,
   insertClickHouseEvent,
+  upsertClickHouseProducts,
 } from './clickhouseService';
+import {
+  checkF13EspressoHealth,
+  drawWithEspressoServer,
+  isF13EspressoConfigured,
+} from './f13EspressoService';
 import { getGeminiClient } from './geminiClient';
 import { checkGradiumHealth, gradiumTTS } from './gradiumTts';
 import { checkTavilyHealth, searchTavilyServer } from './tavilyService';
@@ -77,14 +84,107 @@ export function createPartnerRouter(): Router {
    */
   router.get('/status', async (_req: Request, res: Response) => {
     logFunctionCall('GET /api/partners/status');
-    const [gemini, tavily, gradium, clickhouse] = await Promise.all([
+    const [gemini, f13Cloud, tavily, gradium, clickhouse] = await Promise.all([
       checkGeminiHealth(),
+      checkF13EspressoHealth(),
       checkTavilyHealth(),
       checkGradiumHealth(),
       checkClickHouseHealth(),
     ]);
+    const audit = auditProjectWorkspace(process.cwd());
+    const aikido: PartnerHealthItem = {
+      ok: audit.status === 'pass',
+      mode: `${audit.filesScanned} files scanned`,
+      detail:
+        audit.status === 'pass'
+          ? `Aikido security audit passed (${audit.filesScanned} files, 0 findings, lockfile verified).`
+          : `${audit.findings.length} security finding(s) require attention.`,
+    };
 
-    res.json({ gemini, tavily, gradium, clickhouse });
+    res.json({ gemini, f13: f13Cloud, tavily, gradium, clickhouse, aikido });
+  });
+
+  /**
+   * GET /api/partners/f13/health
+   * Verifies server-side ESPRESSO_API_KEY via F13 Espresso GET /v1/models.
+   */
+  router.get('/f13/health', async (_req: Request, res: Response) => {
+    logFunctionCall('GET /api/partners/f13/health');
+    const health = await checkF13EspressoHealth();
+    res.json({ configured: isF13EspressoConfigured(), ...health });
+  });
+
+  /**
+   * POST /api/partners/f13/draw
+   * Direct server-side F13 Espresso SVG generator (text, reference image,
+   * 55 languages, labels, and optional aligned photo:true).
+   */
+  router.post('/f13/draw', async (req: Request, res: Response) => {
+    const request = cleanText(req.body?.request || req.body?.prompt, APP_CONFIG.f13Espresso.maxRequestChars);
+    const language = cleanText(req.body?.language, 16) || 'en';
+    const labels = req.body?.labels !== false;
+    const photo = req.body?.photo === true;
+    const imageDataUrl =
+      typeof req.body?.imageDataUrl === 'string'
+        ? req.body.imageDataUrl
+        : typeof req.body?.image === 'string'
+          ? req.body.image
+          : undefined;
+
+    logFunctionCall('POST /api/partners/f13/draw', {
+      language,
+      labels,
+      photo,
+      hasImage: Boolean(imageDataUrl),
+      promptLength: request.length,
+    });
+
+    if (!isF13EspressoConfigured()) {
+      res.status(503).json({
+        configured: false,
+        error: 'ESPRESSO_API_KEY is not configured on the server; fall back to local server :8013.',
+      });
+      return;
+    }
+
+    try {
+      const result = await drawWithEspressoServer({
+        request,
+        labels,
+        language,
+        photo,
+        imageDataUrl,
+      });
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'F13 Espresso request failed.';
+      res.status(502).json({ configured: true, error: message });
+    }
+  });
+
+  /**
+   * GET /api/partners/inventory
+   * Returns deduplicated product inventory rows from ClickHouse `cohost_products`.
+   */
+  router.get('/inventory', async (_req: Request, res: Response) => {
+    logFunctionCall('GET /api/partners/inventory');
+    const out = await fetchClickHouseInventory();
+    res.json(out);
+  });
+
+  /**
+   * POST /api/partners/inventory
+   * Syncs seller product catalog items into ClickHouse `cohost_products`.
+   */
+  router.post('/inventory', async (req: Request, res: Response) => {
+    const list = Array.isArray(req.body?.products)
+      ? req.body.products
+      : req.body?.product
+        ? [req.body.product]
+        : [];
+    logFunctionCall('POST /api/partners/inventory', { count: list.length });
+    const out = await upsertClickHouseProducts(list);
+    res.json(out);
   });
 
   /**

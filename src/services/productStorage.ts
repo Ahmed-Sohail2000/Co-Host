@@ -69,7 +69,7 @@ export function loadSettings(): CoHostSettings {
   logFunctionCall('loadSettings');
   const defaults: CoHostSettings = {
     serverBaseUrl: APP_CONFIG.localServer.defaultBaseUrl,
-    theme: 'dark',
+    theme: APP_CONFIG.defaultTheme,
     showChat: true,
     stageAspect: 'vertical',
     autoLevel: 'assist',
@@ -90,7 +90,7 @@ export function loadSettings(): CoHostSettings {
         serverBaseUrl = defaults.serverBaseUrl;
       }
     }
-    const theme = parsed.theme === 'light' ? 'light' : 'dark';
+    const theme = parsed.theme === 'dark' ? 'dark' : 'light';
     const showChat = parsed.showChat === false ? false : true;
     const stageAspect = parsed.stageAspect === 'landscape' ? 'landscape' : 'vertical';
     const autoLevel =

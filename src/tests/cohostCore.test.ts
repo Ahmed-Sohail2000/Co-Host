@@ -537,5 +537,100 @@ test('normalizeChatEvaluation enforces price/discount needsSeller and validateCa
   assert.equal(camHallucinated.partInView, null);
 });
 
+test('f13EspressoService validates 55-language codes, multimodal images, and photo:true request payloads', async () => {
+  const {
+    buildF13RequestBody,
+    normalizeF13Language,
+    validateF13ReferenceImage,
+  } = await import('../server/f13EspressoService');
+
+  assert.equal(normalizeF13Language('zh-hans'), 'zh-Hans');
+  assert.equal(normalizeF13Language('PT-br'), 'pt-BR');
+  assert.equal(normalizeF13Language('ja'), 'ja');
+  assert.equal(normalizeF13Language('invalid-xx'), 'en');
+
+  const textBody = buildF13RequestBody({
+    request: 'Cutaway diagram of an espresso machine',
+    labels: true,
+    language: 'de',
+    kind: 'diagram',
+    photo: true,
+  });
+  assert.equal(textBody.model, 'espresso');
+  assert.equal(textBody.language, 'de');
+  assert.equal(textBody.labels, true);
+  assert.equal(textBody.photo, true);
+  assert.equal(typeof textBody.messages[0].content, 'string');
+
+  const validPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  assert.ok(validateF13ReferenceImage(validPng)?.startsWith('data:image/png;base64,'));
+  assert.throws(() => validateF13ReferenceImage('data:image/gif;base64,R0lGODlh'));
+
+  const imgBody = buildF13RequestBody({
+    request: 'Labelled vector diagram of this backpack',
+    labels: true,
+    language: 'ja',
+    imageDataUrl: validPng,
+  });
+  assert.equal(Array.isArray(imgBody.messages[0].content), true);
+  assert.equal(imgBody.language, 'ja');
+});
+
+test('normalizeCuratedF13Prompt, svgPartInteraction drag math, and cleanInventoryProduct preserve invariants', async () => {
+  const { normalizeCuratedF13Prompt } = await import('../server/f13PromptCurator');
+  const {
+    formatTranslateOffset,
+    parseTranslateOffset,
+    screenDeltaToSvgDelta,
+  } = await import('../services/svgPartInteraction');
+  const { cleanInventoryProduct } = await import('../server/clickhouseService');
+
+  const curated = normalizeCuratedF13Prompt(
+    {
+      prompt: 'Clean cutaway diagram of Ceramic Kettle with spout and handle labels',
+      kind: 'diagram',
+      suggestedLabels: ['Gooseneck spout', 'Lid', 'Thermal base'],
+      rationale: 'Clear 3/4 view keeps callouts readable.',
+    },
+    'Ceramic Kettle',
+    'en'
+  );
+  assert.equal(curated.kind, 'diagram');
+  assert.deepEqual(curated.suggestedLabels, ['Gooseneck spout', 'Lid', 'Thermal base']);
+
+  const parsed = parseTranslateOffset('rotate(10) translate(14.5, -8.25)');
+  assert.equal(parsed.x, 14.5);
+  assert.equal(parsed.y, -8.25);
+
+  const formatted = formatTranslateOffset('rotate(10) translate(14.5, -8.25)', { x: 20, y: -4 });
+  assert.equal(formatted, 'rotate(10) translate(20, -4)');
+
+  const svgDelta = screenDeltaToSvgDelta(
+    50,
+    -25,
+    { width: 400, height: 400 },
+    { x: 0, y: 0, width: 800, height: 800 }
+  );
+  assert.equal(svgDelta.x, 100);
+  assert.equal(svgDelta.y, -50);
+
+  const inv = cleanInventoryProduct({
+    id: 'bag',
+    sku: 'SKU-BAG-01',
+    name: 'Leather backpack',
+    price: '€129',
+    stockQty: 8,
+    category: 'Accessories',
+    buyLink: 'shop.demo/bag',
+    facts: ['Full-grain leather', '15-inch sleeve'],
+    svgs: { en: '<svg></svg>', de: '<svg></svg>', ja: '<svg></svg>' },
+  });
+  assert.equal(inv.sku, 'SKU-BAG-01');
+  assert.equal(inv.stock_qty, 8);
+  assert.equal(inv.languages, 'en, de, ja');
+});
+
+
 
 
