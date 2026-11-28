@@ -48,6 +48,12 @@ const VALID_KINDS: readonly EventKind[] = [
   'audio_description',
 ];
 
+const CREATE_TABLE_QUERY =
+  'CREATE TABLE IF NOT EXISTS cohost_events (' +
+  'ts UInt64, session String, product_id String, label_id String, label String, ' +
+  'kind LowCardinality(String), viewer String, language LowCardinality(String), blocked UInt8' +
+  ') ENGINE = MergeTree ORDER BY (product_id, ts)';
+
 const STATS_QUERY =
   "SELECT product_id, label, count() AS n FROM cohost_events WHERE kind = 'question' " +
   'GROUP BY product_id, label ORDER BY n DESC LIMIT 10 FORMAT JSON';
@@ -56,6 +62,7 @@ const INSERT_QUERY = 'INSERT INTO cohost_events FORMAT JSONEachRow';
 
 const MAX_MEMORY_EVENTS = 5000;
 const memoryEvents: CleanClickHouseEvent[] = [];
+let tableEnsured = false;
 
 /**
  * Validate and normalize `process.env.CLICKHOUSE_URL` (or `CLICKHOUSE_HOST`),
@@ -88,7 +95,8 @@ function getValidatedClickHouseUrl(): string | null {
  * @returns True if `CLICKHOUSE_URL` (or `CLICKHOUSE_HOST`) is a valid HTTP/HTTPS endpoint.
  */
 export function isClickHouseConfigured(): boolean {
-  return getValidatedClickHouseUrl() !== null;
+  const url = getValidatedClickHouseUrl();
+  return url !== null && !url.includes('console.clickhouse.cloud');
 }
 
 /**
@@ -189,6 +197,19 @@ async function queryClickHouse(sql: string, body?: string): Promise<string> {
 }
 
 /**
+ * Idempotently ensure the `cohost_events` table exists in ClickHouse Cloud
+ * before executing inserts or stats queries.
+ */
+async function ensureClickHouseTable(): Promise<void> {
+  if (tableEnsured) {
+    return;
+  }
+  logFunctionCall('ensureClickHouseTable');
+  await queryClickHouse(CREATE_TABLE_QUERY);
+  tableEnsured = true;
+}
+
+/**
  * Insert a cleaned analytics event into ClickHouse Cloud (or the server's
  * in-memory fallback when ClickHouse secrets are not configured).
  *
@@ -215,10 +236,10 @@ export async function insertClickHouseEvent(
   }
 
   try {
+    await ensureClickHouseTable();
     await queryClickHouse(INSERT_QUERY, JSON.stringify(cleaned));
     return { ok: true, source: 'clickhouse' };
   } catch (err) {
-    // Keep memory backup even if ClickHouse table isn't created yet.
     memoryEvents.push(cleaned);
     return {
       ok: false,
@@ -244,6 +265,7 @@ export async function fetchClickHouseStats(): Promise<{
 
   if (isClickHouseConfigured()) {
     try {
+      await ensureClickHouseTable();
       const rawText = await queryClickHouse(STATS_QUERY);
       const parsed = JSON.parse(rawText) as {
         data?: Array<{ product_id?: string; label?: string; n?: number | string }>;
@@ -309,7 +331,8 @@ function aggregateMemoryStats(): StatsRow[] {
  */
 export async function checkClickHouseHealth(): Promise<PartnerHealthItem> {
   logFunctionCall('checkClickHouseHealth');
-  if (!isClickHouseConfigured()) {
+  const validatedUrl = getValidatedClickHouseUrl();
+  if (!validatedUrl) {
     const hasCred = hasClickHouseCredential();
     return {
       ok: false,
@@ -317,6 +340,14 @@ export async function checkClickHouseHealth(): Promise<PartnerHealthItem> {
       detail: hasCred
         ? 'ClickHouse key/password detected — also add CLICKHOUSE_URL (https://<id>.clickhouse.cloud:8443) in AI Studio secrets.'
         : 'CLICKHOUSE_URL not set in AI Studio secrets (using in-memory / local fallback).',
+    };
+  }
+  if (validatedUrl.includes('console.clickhouse.cloud')) {
+    return {
+      ok: false,
+      mode: 'memory',
+      detail:
+        'CLICKHOUSE_URL is the console UI link — copy the Connect → HTTPS endpoint (https://<host>.clickhouse.cloud:8443) instead.',
     };
   }
   try {
