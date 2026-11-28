@@ -1,0 +1,39 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@500;600;700&display=swap");
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; background: #F3F2EC; color: #1D1C18;
+  font-family: "IBM Plex Sans", -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wrap { max-width: 520px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.top { display: flex; align-items: center; justify-content: space-between; }
+.brand { font-weight: 700; font-size: 18px; }
+.pill { font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #E9E7DF; border: 1.5px solid #D3D0C4; }
+.pill.live { background: #D9363E; border-color: #9E1E25; color: #fff; }
+
+.lot-box { background: #FAF9F5; border: 1.5px solid #D3D0C4; border-radius: 12px; padding: 14px; }
+.lot-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #5F5D55; font-weight: 600; }
+.lot-title { font-size: 17px; font-weight: 700; margin-top: 4px; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.btn {
+  width: 100%; padding: 16px 14px; font-family: inherit; font-size: 16px; font-weight: 700;
+  border-radius: 12px; border: 2px solid #1D1C18; border-bottom-width: 5px;
+  background: #FAF9F5; color: #1D1C18; cursor: pointer; text-align: center;
+}
+.btn:active { transform: translateY(2px); }
+.btn:disabled { opacity: 0.45; }
+.btn-primary { background: #6C55F5; border-color: #4A36C9; color: #fff; }
+.btn-red { background: #D9363E; border-color: #9E1E25; color: #fff; }
+.btn-yellow { background: #FFD23F; border-color: #C79E16; color: #1D1C18; text-align: left; display: flex; align-items: center; gap: 12px; }
+.keycap {
+  min-width: 32px; height: 32px; border-radius: 8px; background: #1D1C18; color: #FFD23F;
+  font-family: "IBM Plex Mono", monospace; display: grid; place-items: center; font-size: 15px; flex-shrink: 0;
+}
+
+.facts { display: flex; flex-direction: column; gap: 10px; }
+.ask-row { display: flex; gap: 8px; }
+.input { flex: 1; padding: 13px 12px; font-size: 15px; border-radius: 10px; border: 1.5px solid #D3D0C4; background: #fff; font-family: inherit; }
+.tray-btn { padding: 12px; font-size: 14px; text-align: left; display: flex; justify-content: space-between; align-items: center; }

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Co-host — OBS Overlay</title>
+  <link rel="stylesheet" href="/overlay.css" />
+</head>
+<body>
+  <section id="card" class="overlay-card" aria-live="polite">
+    <header class="overlay-header">
+      <div id="title" class="overlay-title">Co-host</div>
+      <div class="badge-group">
+        <span id="illusBadge" class="badge badge-illus" hidden>Illustration</span>
+        <span class="badge badge-live">LIVE</span>
+      </div>
+    </header>
+    <div id="stage" class="overlay-stage"></div>
+  </section>
+
+  <aside id="captionBar" class="overlay-caption">
+    <span id="captionPill" class="caption-pill" hidden></span>
+    <span id="captionText" class="caption-text"></span>
+  </aside>
+
+  <script type="module">
+    import { renderSvgInto, highlightLabel } from "/svg-stage.js";
+
+    const cardEl = document.getElementById("card");
+    const titleEl = document.getElementById("title");
+    const illusEl = document.getElementById("illusBadge");
+    const stageEl = document.getElementById("stage");
+    const captionBar = document.getElementById("captionBar");
+    const captionPill = document.getElementById("captionPill");
+    const captionText = document.getElementById("captionText");
+
+    let lastKey = "";
+
+    async function applyOnAir(onAir) {
+      const key = JSON.stringify(onAir || null);
+      if (key === lastKey) return;
+      lastKey = key;
+
+      if (!onAir || !onAir.svgUrl) {
+        cardEl.classList.remove("visible");
+        captionBar.classList.remove("visible");
+        return;
+      }
+
+      titleEl.textContent = onAir.title || "Co-host Card";
+      illusEl.hidden = !onAir.isIllustration;
+
+      try {
+        await renderSvgInto(stageEl, onAir.svgUrl);
+        cardEl.classList.add("visible");
+        // Wait one frame so getBBox() has final layout geometry
+        requestAnimationFrame(() => {
+          highlightLabel(stageEl, onAir.highlight || null);
+        });
+      } catch (err) {
+        console.error("Overlay render error:", err);
+      }
+
+      if (onAir.caption || onAir.highlight) {
+        if (onAir.highlight) {
+          captionPill.textContent = onAir.highlight;
+          captionPill.hidden = false;
+        } else {
+          captionPill.hidden = true;
+        }
+        captionText.textContent = onAir.caption || onAir.highlight || "";
+        captionBar.classList.add("visible");
+      } else {
+        captionBar.classList.remove("visible");
+      }
+    }
+
+    function connect() {
+      const es = new EventSource("/api/events");
+      es.onmessage = (e) => {
+        try {
+          const state = JSON.parse(e.data);
+          applyOnAir(state.onAir);
+        } catch (err) {
+          console.error(err);
+        }
+      };
+      es.onerror = () => {
+        es.close();
+        setTimeout(connect, 1500);
+      };
+    }
+
+    connect();
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Co-host — Phone Remote</title>
+  <link rel="stylesheet" href="/remote.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <div class="brand">Co-host Remote</div>
+      <span id="airPill" class="pill">OFF AIR</span>
+    </header>
+
+    <section class="lot-box">
+      <div class="lot-label">Active Lot</div>
+      <div id="lotTitle" class="lot-title">Connecting…</div>
+    </section>
+
+    <div class="grid-2">
+      <button id="btnShow" class="btn btn-primary">Show Card</button>
+      <button id="btnHide" class="btn btn-red">Hide</button>
+    </div>
+
+    <section id="factsBox" class="facts"></section>
+
+    <button id="btnNext" class="btn">Next Lot →</button>
+
+    <section class="lot-box">
+      <div class="lot-label" style="margin-bottom:8px">Ask Co-host Live</div>
+      <form id="askForm" class="ask-row">
+        <input id="askInput" class="input" placeholder="e.g. map of German mints" />
+        <button class="btn btn-primary" style="width:auto;padding:12px 16px" type="submit">Go</button>
+      </form>
+      <div id="trayBox" class="facts" style="margin-top:10px"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/remote.js"></script>
+</body>
+</html>

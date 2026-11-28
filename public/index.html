@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Co-host — Live Shopping AI Co-host</title>
+  <link rel="stylesheet" href="/console.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">C</div>
+        <div class="brand-name">Co-host</div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="home">Home</button>
+        <button class="nav-btn" data-view="lots">Lots &amp; cards <span id="navLotCount" class="pill">0</span></button>
+        <button class="nav-btn" data-view="live">Live <span id="navLiveBadge" class="pill" hidden>AIR</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <h3>Connections</h3>
+        <div class="status-row"><span>F13 Espresso</span><span id="dotF13" class="dot"></span></div>
+        <div class="status-row"><span>Gemini</span><span id="dotGemini" class="dot"></span></div>
+        <div class="status-row"><span>Tavily</span><span id="dotTavily" class="dot"></span></div>
+        <hr style="border:0;border-top:1px solid var(--border);margin:4px 0" />
+        <a href="/overlay" target="_blank" class="btn btn-sm">Open OBS Overlay ↗</a>
+        <a id="remoteLink" href="/remote" target="_blank" class="btn btn-sm">Open Phone Remote ↗</a>
+        <div id="remoteUrlText" class="mono" style="font-size:11px;word-break:break-all;"></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- HOME -->
+      <section id="view-home" class="view active">
+        <h1>Hello Thinh</h1>
+        <p class="sub">Every live seller deserves a co-host. Prep labelled F13 vector cards before the show, or draw live on cue.</p>
+
+        <div class="panel">
+          <h3>What should Co-host draw?</h3>
+          <form id="homeAskForm" class="ask-bar">
+            <input id="homeAskInput" class="input" placeholder="e.g. show a map of the German mints, or flowchart of how a coin is minted" />
+            <button class="btn btn-primary" type="submit">Ask Co-host</button>
+          </form>
+        </div>
+
+        <div class="stats-grid">
+          <div class="panel">
+            <h3>Cards approved</h3>
+            <div id="statApproved" class="stat-val">0 / 0</div>
+          </div>
+          <div class="panel">
+            <h3>Instant library</h3>
+            <div id="statLibrary" class="stat-val">0</div>
+          </div>
+          <div class="panel">
+            <h3>Avg F13 draw</h3>
+            <div id="statAvgMs" class="stat-val">—</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="row">
+            <div>
+              <h2 style="margin:0">Quick start for demo</h2>
+              <p class="sub" style="margin:4px 0 0">Load 5 real German coin lots to test Tavily research + Gemini + F13 vector prep.</p>
+            </div>
+            <div class="spacer"></div>
+            <button id="btnLoadDemo" class="btn btn-primary">Load 5 German Coin Lots</button>
+            <button class="btn" onclick="document.querySelector('[data-view=lots]').click()">Go to Lots &amp; cards →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOTS & CARDS -->
+      <section id="view-lots" class="view">
+        <div class="row" style="margin-bottom:14px">
+          <div>
+            <h1>Lots &amp; cards</h1>
+            <p class="sub" style="margin:0">Import Whatnot CSV or paste lots, research traceable facts, and approve F13 vector cards.</p>
+          </div>
+          <div class="spacer"></div>
+          <button id="btnToggleImport" class="btn">+ Import CSV / List</button>
+          <button id="btnDemoLots" class="btn btn-yellow">Load 5 Demo Lots</button>
+        </div>
+
+        <div id="importBox" class="panel" style="margin-bottom:16px" hidden>
+          <h3>Import Whatnot CSV or paste one lot per line</h3>
+          <textarea id="importText" placeholder="Title,Description,Condition,Notes&#10;2023 Germany 2 Euro Elbphilharmonie Hamburg J,Commemorative bi-metallic coin,UNC,Mint mark J"></textarea>
+          <div class="row" style="margin-top:10px">
+            <input id="importShowName" class="input" style="max-width:260px" value="German Coins Live Show" />
+            <button id="btnDoImport" class="btn btn-primary">Import Lots</button>
+          </div>
+        </div>
+
+        <div class="split-lots">
+          <div class="panel">
+            <div class="row">
+              <h3 style="margin:0">Show Lots</h3>
+              <div class="spacer"></div>
+              <span id="lotProgress" class="mono" style="font-size:12px;color:var(--muted)">0 lots</span>
+            </div>
+            <div id="lotList" class="lot-list"></div>
+          </div>
+
+          <div id="lotDetail" class="panel">
+            <p class="sub">Import or load lots on the left to start prepping cards.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIVE -->
+      <section id="view-live" class="view">
+        <div class="row" style="margin-bottom:14px">
+          <div>
+            <h1>Live Show</h1>
+            <p class="sub" style="margin:0">Hotkeys when focused: <span class="keycap">1</span> Show · <span class="keycap">M</span>/<span class="keycap">Y</span>/<span class="keycap">S</span> Highlight · <span class="keycap">0</span> Hide · <span class="keycap">N</span> Next lot</p>
+          </div>
+          <div class="spacer"></div>
+          <button id="btnHideTop" class="btn btn-red">[0] Hide Overlay</button>
+          <button id="btnNextTop" class="btn">[N] Next Lot</button>
+        </div>
+
+        <div class="live-grid">
+          <div class="panel">
+            <h3>Run of Show</h3>
+            <div id="liveRunList" class="lot-list" style="max-height:66vh"></div>
+          </div>
+
+          <div class="panel">
+            <div class="row" style="margin-bottom:10px">
+              <h3 style="margin:0">On-Stream Preview</h3>
+              <div class="spacer"></div>
+              <span id="liveAirStatus" class="pill">OFF AIR</span>
+            </div>
+            <div class="stage-preview">
+              <div id="liveStage" class="stage-canvas"></div>
+              <div id="liveCaptionPreview" style="margin-top:10px;font-size:14px;min-height:22px;color:#FFD23F"></div>
+            </div>
+            <div id="liveHotkeys" class="hotkey-bar"></div>
+          </div>
+
+          <div class="panel">
+            <h3>Ask Co-host (Live)</h3>
+            <form id="liveAskForm" style="display:flex;flex-direction:column;gap:8px">
+              <input id="liveAskInput" class="input" placeholder="e.g. map of German mints" />
+              <button class="btn btn-primary" type="submit">Ask Co-host</button>
+            </form>
+
+            <h3 style="margin-top:16px">Ready Tray</h3>
+            <div id="trayList"></div>
+
+            <h3 style="margin-top:16px">Instant Library</h3>
+            <div id="libraryQuickList" class="label-chips"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/console.js"></script>
+</body>
+</html>
