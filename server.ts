@@ -1,0 +1,103 @@
+/**
+ * Full-Stack Express + Vite Server Entry Point for Co-Host
+ *
+ * Feature Overview:
+ * Hosts the Co-Host smart broadcast host panel SPA and server-side API routes
+ * on port 3000:
+ * - `/api/gemini/*` — Gemini guard, scene-graph Q&A, web synthesis, audio
+ *   description scripting, and Auto Co-Host camera recognition.
+ * - `/api/partners/*` — Server-side Tavily, ClickHouse Cloud, Gradium TTS, and
+ *   harmless partner health probes reading AI Studio secrets from `process.env`.
+ * Runs Vite in middleware mode during development and serves `dist/` in
+ * production. Keeps all API secrets strictly on the server process so zero
+ * credentials ever reach browser code.
+ *
+ * Use Cases:
+ * - Powering Gemini and partner integrations under one origin with secret isolation.
+ * - Supporting both `npm run dev` (`tsx server.ts`) and production deploys.
+ */
+
+import 'dotenv/config';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer as createViteServer } from 'vite';
+import { createGeminiRouter } from './src/server/geminiRoutes';
+import { createPartnerRouter } from './src/server/partnerRoutes';
+import { logFunctionCall } from './src/utils/logger';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+/**
+ * Read a CLI flag value (e.g. `--port 3000` or `--port=3000`) from `process.argv`.
+ *
+ * @param flagName - Flag name without leading dashes.
+ * @returns Flag string value if provided, otherwise undefined.
+ */
+function readCliArg(flagName: string): string | undefined {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === `--${flagName}` && i + 1 < args.length) {
+      return args[i + 1];
+    }
+    if (arg.startsWith(`--${flagName}=`)) {
+      return arg.slice(flagName.length + 3);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Bootstrap and start the Co-Host Express server on port 3000.
+ */
+async function startServer(): Promise<void> {
+  logFunctionCall('startServer', { nodeEnv: process.env.NODE_ENV ?? 'development' });
+
+  const app = express();
+  const port = Number(readCliArg('port') ?? process.env.PORT ?? 3000);
+  const host = readCliArg('host') ?? process.env.HOST ?? '0.0.0.0';
+
+  // Allow up to 12 MB JSON bodies to handle webcam frame captures safely.
+  app.use(express.json({ limit: '12mb' }));
+
+  // Mount server-side Gemini and partner secret endpoints.
+  app.use('/api/gemini', createGeminiRouter());
+  app.use('/api/partners', createPartnerRouter());
+
+  // Lightweight health endpoint.
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, app: 'Co-Host' });
+  });
+
+  const isProd = process.env.NODE_ENV === 'production';
+  const distDir = path.resolve(__dirname, 'dist');
+
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else if (fs.existsSync(distDir)) {
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(port, host, () => {
+    console.info(`[CoHost] Server listening on http://${host}:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('[CoHost] Failed to start server:', err);
+  process.exit(1);
+});
