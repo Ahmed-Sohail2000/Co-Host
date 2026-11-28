@@ -29,6 +29,37 @@ Classifies a sanitized viewer chat message for safety and shopping intent.
   ```
 - **Enums**: `intent ∈ { "question", "buy", "chatter", "attack" }`.
 
+#### `POST /api/gemini/tool-route`
+Uses `@google/genai` **Function Calling** (`tools: [{ functionDeclarations: [...] }]` in `src/server/f13ToolAgent.ts`) so Gemini can autonomously choose between calling **F13 Espresso** (`f13_draw_diagram`), highlighting a verified scene-graph part (`highlight_product_part`), or escalating to **Tavily** (`search_product_specs`).
+- **Declared Tools**:
+  1. `f13_draw_diagram({ request, labels, language, reason })` — triggered when a viewer asks for a new diagram, cutaway, zoom view, comparison chart, or re-labelled language view.
+  2. `highlight_product_part({ labelText, answer, needsWebCheck })` — triggered for questions answered by seller facts; `labelText` is strictly validated against exact `scene.labels` via `parseF13ToolCall()`.
+  3. `search_product_specs({ query, labelText?, fallbackAnswer })` — triggered when seller facts do not cover the asked spec.
+- **Request Body**: Same as `POST /api/gemini/answer` (`productName`, `price`, `question`, `language`, `facts`, `scene`).
+- **Response `200 OK`**:
+  ```json
+  {
+    "action": "f13_draw",
+    "toolName": "f13_draw_diagram",
+    "toolArgs": {
+      "request": "Detailed cutaway diagram of the padded 15-inch laptop pocket inside the Leather backpack",
+      "labels": true,
+      "language": "en",
+      "reason": "Drawing a labelled cutaway of the padded laptop pocket with F13."
+    },
+    "f13Request": {
+      "request": "Detailed cutaway diagram of the padded 15-inch laptop pocket inside the Leather backpack",
+      "labels": true,
+      "language": "en",
+      "reason": "Drawing a labelled cutaway of the padded laptop pocket with F13."
+    },
+    "labelText": null,
+    "answer": "Drawing a labelled cutaway of the padded laptop pocket with F13.",
+    "needsWebCheck": false,
+    "searchQuery": null
+  }
+  ```
+
 #### `POST /api/gemini/answer`
 Answers a viewer question using **only** the compact deterministic scene graph JSON (`sceneForAI`) and seller facts—never raw SVG.
 - **Request Body**:
@@ -154,7 +185,7 @@ Queries ClickHouse Cloud (`SELECT product_id, label, count() AS n FROM cohost_ev
   ```
 
 #### `POST /api/partners/tts`
-Calls Gradium's official REST TTS endpoint (`POST https://api.gradium.ai/api/speech/tts`) with `x-api-key: <GRADIUM_API_KEY>`, `output_format: "wav"`, and `only_audio: true`.
+Calls Gradium's official REST TTS endpoint (`POST https://api.gradium.ai/api/speech/tts`, overridable via `GRADIUM_TTS_URL` to EU `https://eu.api.gradium.ai/api/speech/tts` or US `https://us.api.gradium.ai/api/speech/tts`) with `x-api-key: <GRADIUM_API_KEY>`, `voice_id` (default `YTpq7expH9539ERJ`, overridable via `GRADIUM_VOICE_ID` from `studio.gradium.ai` → **Voice Library**), `output_format: "wav"`, and `only_audio: true`.
 - **Request Body**: `{ "text": "Yes, fits a 15-inch laptop.", "lang": "en" }`
 - **Response `200 OK`**: Raw `audio/wav` binary stream.
 - **Fallback**: Returns HTTP `501` when `GRADIUM_API_KEY` is unset or unreachable; `voiceService.ts` then tries `<localServerUrl>/api/tts` before falling back to `window.speechSynthesis`.

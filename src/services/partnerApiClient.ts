@@ -29,12 +29,16 @@
 
 import { APP_CONFIG } from '../config/appConfig';
 import type {
+  AikidoAuditReport,
+  AikidoScanReport,
   AnalyticsEventPayload,
+  ClickHouseOverview,
   PartnerHealthItem,
   PartnerStatusReport,
   StatsRow,
   SupportedLang,
   TavilySearchResult,
+  YouTubeChatResponse,
 } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
 import {
@@ -304,4 +308,93 @@ export async function fetchServerGradiumAudio(
   } catch {
     return null;
   }
+}
+
+/**
+ * Fetch the live ClickHouse `cohost_events` schema structure, event-kind counts,
+ * and recent streaming events from `GET /api/partners/clickhouse-overview`.
+ *
+ * @returns `ClickHouseOverview`.
+ */
+export async function fetchClickHouseOverviewClient(): Promise<ClickHouseOverview> {
+  logFunctionCall('fetchClickHouseOverviewClient');
+  const res = await fetchPartnerEndpoint('/api/partners/clickhouse-overview', { method: 'GET' }, 10_000);
+  if (!res.ok) {
+    throw new Error(`ClickHouse overview failed (HTTP ${res.status})`);
+  }
+  return (await res.json()) as ClickHouseOverview;
+}
+
+/**
+ * Run a live Aikido codebase security audit via `GET /api/partners/security/audit`.
+ *
+ * @returns `AikidoAuditReport`.
+ */
+export async function fetchSecurityAudit(): Promise<AikidoAuditReport> {
+  logFunctionCall('fetchSecurityAudit');
+  const res = await fetchPartnerEndpoint('/api/partners/security/audit', { method: 'GET' }, 12_000);
+  if (!res.ok) {
+    throw new Error(`Security audit failed (HTTP ${res.status})`);
+  }
+  return (await res.json()) as AikidoAuditReport;
+}
+
+/**
+ * Scan a specific uploaded or pasted SVG/code file via `POST /api/partners/security/scan`.
+ *
+ * @param filename - File name being inspected.
+ * @param content - UTF-8 file text content.
+ * @returns `AikidoScanReport` with findings and safe sanitized SVG preview.
+ */
+export async function scanFileSecurity(
+  filename: string,
+  content: string
+): Promise<AikidoScanReport> {
+  logFunctionCall('scanFileSecurity', { filename, bytes: content.length });
+  const res = await fetchPartnerEndpoint(
+    '/api/partners/security/scan',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename, content }),
+    },
+    10_000
+  );
+  const json = (await res.json().catch(() => ({}))) as AikidoScanReport & { error?: string };
+  if (!res.ok) {
+    throw new Error(json.error || `Security scan failed (HTTP ${res.status})`);
+  }
+  return json;
+}
+
+/**
+ * Poll server-side YouTube Live Chat API (`GET /api/partners/youtube-chat`)
+ * without ever exposing `YOUTUBE_API_KEY` to the browser.
+ *
+ * @param params - Optional `videoId`, `liveChatId`, and `pageToken`.
+ * @returns `YouTubeChatResponse`.
+ */
+export async function pollYouTubeChatClient(params: {
+  videoId?: string;
+  liveChatId?: string;
+  pageToken?: string | null;
+}): Promise<YouTubeChatResponse> {
+  logFunctionCall('pollYouTubeChatClient', {
+    hasVideoId: Boolean(params.videoId),
+    hasLiveChatId: Boolean(params.liveChatId),
+  });
+  const qs = new URLSearchParams();
+  if (params.videoId) qs.set('videoId', params.videoId);
+  if (params.liveChatId) qs.set('liveChatId', params.liveChatId);
+  if (params.pageToken) qs.set('pageToken', params.pageToken);
+
+  const res = await fetchPartnerEndpoint(
+    `/api/partners/youtube-chat?${qs.toString()}`,
+    { method: 'GET' },
+    10_000
+  );
+  if (!res.ok) {
+    throw new Error(`YouTube chat poll failed (HTTP ${res.status})`);
+  }
+  return (await res.json()) as YouTubeChatResponse;
 }

@@ -26,26 +26,34 @@
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ Browser SPA — Co-Host Host Panel (React 19 + TypeScript + Tailwind CSS 4)  │
-│  Screens: Live · Products · Dashboard · Credits · Settings (Partner Check) │
-│  Deterministic Engine: SVG Sanitizer -> Scene Graph JSON (No Raw SVG->AI)  │
-└───────────────┬──────────────────────────────────────────┬─────────────────┘
-                │ Same-origin HTTPS/HTTP (Port 3000)       │ Local Laptop (default :8013)
-                ▼                                          ▼
-┌──────────────────────────────────────────┐  ┌──────────────────────────────┐
-│ Express Backend (`server.ts`, Port 3000) │  │ Local Co-Host Relay (`:8013`)│
-│ All AI Studio / server secrets live here │  │  • POST /api/draw (F13)      │
-│  • /api/gemini/*  (Gemini 4 Hydrogen)    │  │  • GET  /api/cache           │
-│  • /api/partners/status (Live checks)    │  │  • POST /api/state -> OBS    │
-│  • /api/partners/search (Tavily REST)    │  │  • /web/overlay.html (1080p) │
-│  • /api/partners/event  (ClickHouse)     │  │  • Optional fallback proxies │
-│  • /api/partners/stats  (ClickHouse)     │  └──────────────────────────────┘
-│  • /api/partners/tts    (Gradium REST)   │
-└──────────────────────────────────────────┘
+│ Browser SPA — Vertical (9:16) & Landscape (16:9) Live-Shopping Studio      │
+│  Left Rail (Desktop) / Bottom Bar (Mobile): Live · Products · Dashboard ·  │
+│  Credits + Setup Drawer (5-step OBS checklist + OBS WebSocket v5)          │
+│  Live Studio: Chat (Demo/Paste/YouTube) | Stage Preview + F13 SVG |        │
+│               Co-Host (Off/Assist/Auto, Composer, Part Chips, Camera AI)   │
+│               + Bottom Drag-to-Reorder Show Tray (1-9, Space, Esc, Enter)  │
+└───────────────┬──────────────────────┬───────────────────┬─────────────────┘
+                │ Port 3000 (Express)  │ Local :8013       │ OBS ws://:4455
+                ▼                      ▼                   ▼
+┌─────────────────────────────────┐  ┌──────────────────┐ ┌──────────────────┐
+│ Express Backend (`server.ts`)   │  │ Local Relay      │ │ OBS WebSocket v5 │
+│ Secrets read strictly via env:  │  │ • POST /api/draw │ │ • Scene Switcher │
+│ • /api/gemini/* (chat-evaluate, │  │ • GET /api/cache │ │ • SetSceneItem   │
+│   camera-watch, explain-label,  │  │ • POST /api/state│ │   Enabled sync   │
+│   web-answer, audio-description)│  │ • /web/overlay   │ │ • Password only  │
+│ • /api/partners/youtube-chat    │  └──────────────────┘ │   in sessionStor │
+│ • /api/partners/search (Tavily) │                       └──────────────────┘
+│ • /api/partners/tts (Gradium)   │
+│ • /api/partners/event, stats &  │
+│   clickhouse-overview           │
+│ • /api/partners/security/*      │
+└─────────────────────────────────┘
 ```
 
+For full sequence diagrams, data contracts, and security boundaries, see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) and [`Design.md`](./Design.md).
+
 ### Why the Deterministic Scene Graph Matters
-Flat raster AI images have no addressable geometry. **F13 Espresso** produces true vector SVGs containing `<text>` elements and leader lines (`<line>`, `<path>`, `<polyline>`). Co-Host parses the sanitized SVG in code (`src/services/sceneGraphBuilder.ts`), merges stacked multi-line labels (e.g. `"Laptop"` + `"pocket"` → `"Laptop pocket"`), locates the far-end anchor coordinates of every leader line, and sends **only compact JSON** (`sceneForAI`) plus the seller's bullet facts to Gemini—never raw SVG or unverified pixels. Every label returned by Gemini is strictly validated against exact SVG labels before highlighting.
+Flat raster AI images have no addressable geometry. **F13 Espresso** produces true vector SVGs containing `<text>` elements and leader lines (`<line>`, `<path>`, `<polyline>`). Co-Host parses the sanitized SVG in code (`src/services/sceneGraphBuilder.ts`), merges stacked multi-line labels (e.g. `"Laptop"` + `"pocket"` → `"Laptop pocket"`), locates the far-end anchor coordinates of every leader line, and sends **only compact JSON** (`sceneForAI`) plus the seller's bullet facts to Gemini—never raw SVG or unverified pixels. Every label returned by Gemini is strictly validated against exact SVG labels before spotlighting in electric teal `#19E3C4`.
 
 ---
 
@@ -55,22 +63,22 @@ Flat raster AI images have no addressable geometry. **F13 Espresso** produces tr
 
 | Partner | Load-Bearing Role in Co-Host | Integration Path |
 |---|---|---|
-| **F13 Espresso** | Converts product photos into editable, labelled SVGs in 6+ languages (`EN/DE/TR/AR/FR/ES`) and draws live Dashboard analytics bar charts. | Local proxy `POST /api/draw` (300 s timeout, automatic retry on 502/504/429) + `GET /api/cache` |
-| **Gemini (Google DeepMind)** | Runs structured-JSON chat security guard, scene-graph Q&A (≤ 20 words), Tavily web answer synthesis, 30-second Audio Description tour scripting, and Auto Co-Host webcam product recognition. | `@google/genai` SDK (`gemini-4-hydrogen`, `ThinkingLevel.LOW`, strict `responseSchema`) on `server.ts` (`/api/gemini/*`) |
-| **Gradium** | Synthesizes natural spoken WAV audio for viewer answers and Audio Description tours. | Official REST TTS `POST https://api.gradium.ai/api/speech/tts` (`x-api-key`, `only_audio: true`) via `/api/partners/tts` with `window.speechSynthesis` fallback |
-| **Tavily** | Real-time web fact-checking when seller facts do not cover a viewer's question; supplies verified domain citations (`verified · domain`). | `POST https://api.tavily.com/search` (`Authorization: Bearer`, `max_results: 5`) via `/api/partners/search` |
-| **ClickHouse Cloud** | High-throughput event store for `question`, `highlight`, `blocked`, and `audio_description` events powering the 3-second polling seller Dashboard. | HTTPS Basic auth `INSERT INTO cohost_events FORMAT JSONEachRow` & top-10 `SELECT ... FORMAT JSON` via `/api/partners/event` & `/api/partners/stats` |
-| **Aikido Security** | Security hardening across SVG sanitization, zero-`innerHTML` rendering, prompt-injection defense, rate limiting, and server-only secret isolation. | Documented in [`SECURITY.md`](./SECURITY.md) & verified by automated unit tests |
+| **F13 Espresso** | Converts product photos into editable, labelled SVGs in 6+ languages (`EN/DE/TR/AR/FR/ES`), draws live Dashboard analytics charts, and generates background overlays when adding new products mid-show. | Local proxy `POST /api/draw` (300 s timeout, automatic retry on 502/504/429) + `GET /api/cache` |
+| **Gemini (Google DeepMind)** | Single-pass live chat evaluator (`isQuestion`, `safe`, `labelText`, `answer <= 140 chars`, `needsSeller`), 768×768 JPEG Camera Co-Host watcher (`productId`, `confidence`, `partInView`), Tavily answer synthesis, SVG label explainer, and 30-second Audio Description tours. | `@google/genai` SDK (`gemini-4-hydrogen`, `ThinkingLevel.LOW`, `responseSchema`) on `server.ts` (`/api/gemini/*`) |
+| **Gradium** | Synthesizes natural spoken WAV audio for viewer answers, tapped SVG labels, and Audio Description tours. | Official REST TTS `POST https://api.gradium.ai/api/speech/tts` (`x-api-key`, `only_audio: true`) via `/api/partners/tts` with `window.speechSynthesis` fallback |
+| **Tavily** | Real-time web fact-checking when seller facts do not cover a viewer's question; supplies amber `#FFB020` verified domain citations (`verified · domain`). | `POST https://api.tavily.com/search` (`Authorization: Bearer`, `max_results: 5`) via `/api/partners/search` |
+| **ClickHouse Cloud** | High-throughput event store for `question`, `highlight`, `blocked`, and `audio_description` events powering Show Tray live question counts and the 3-second polling Dashboard. | HTTPS Basic auth `INSERT INTO cohost_events FORMAT JSONEachRow` & top-10 `SELECT ... FORMAT JSON` via `/api/partners/event`, `/api/partners/stats` & `/api/partners/clickhouse-overview` |
+| **Aikido Security** | Automated workspace static audit (55 files, 0 findings) + interactive File & SVG XSS scanner, zero-`innerHTML` rendering, dual-layer prompt-injection guard, and server-only secret isolation. | Live inspector on **Credits** screen (`/api/partners/security/audit` & `/scan`), [`SECURITY.md`](./SECURITY.md), and unit tests |
 
 ### Core Frameworks & Tooling
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| **Frontend UI** | React 19, TypeScript 7, Tailwind CSS 4, Lucide React | Responsive Daylight & Broadcast Dark studio UI |
+| **Frontend UI** | React 19, TypeScript 7, Tailwind CSS 4, Lucide React | Dark-glass vertical (9:16) & landscape (16:9) live-shopping broadcast studio |
 | **Build & Dev Server** | Vite 8, Express 4, `tsx` | Single-origin SPA + secure API backend on port `3000` |
 | **AI SDK** | `@google/genai` (`^2.4.0`) | Server-side Gemini structured JSON & multimodal vision calls |
-| **Testing** | Node.js built-in `node:test` + `tsx` | Deterministic unit tests for SVG sanitizer, scene graph, guards, validators, ClickHouse schema & TTS fallback |
-| **Live Broadcast** | OBS Studio (Browser Source + Virtual Camera) | 1920×1080 transparent overlay & webcam product switching |
+| **OBS Control** | `obs-websocket-js` v5 + OBS Browser Source + OBS Virtual Camera | Direct `ws://127.0.0.1:4455` scene switching, `SetSceneItemEnabled` sync, and 1080×1920 / 1920×1080 transparent overlay |
+| **Testing** | Node.js built-in `node:test` + `tsx` | 11 deterministic unit test suites covering SVG sanitizer, scene graph, chat queue deduplication, Camera Co-Host streaks, guards, validators, ClickHouse schema & Aikido scanner |
 
 ---
 
@@ -134,8 +142,8 @@ All secrets are read **strictly on the Express backend (`process.env`)** and are
 | `GEMINI_API_KEY` | Yes (for AI features) | `/api/gemini/*` | Used by `@google/genai` on the server |
 | `TAVILY_API_KEY` | Optional | `/api/partners/search` | Falls back to local server `:8013/api/search` if unset |
 | `GRADIUM_API_KEY` | Optional | `/api/partners/tts` | Official Gradium REST TTS (`x-api-key`); falls back to local `:8013/api/tts` then browser voice |
-| `GRADIUM_TTS_URL` | Optional | `/api/partners/tts` | Defaults to `https://api.gradium.ai/api/speech/tts` (set `https://eu.api.gradium.ai/api/speech/tts` for EU residency) |
-| `GRADIUM_VOICE_ID` | Optional | `/api/partners/tts` | Defaults to Gradium catalog voice `YTpq7expH9539ERJ` |
+| `GRADIUM_TTS_URL` | Optional | `/api/partners/tts` | Defaults to `https://api.gradium.ai/api/speech/tts` (global). Regional overrides: EU `https://eu.api.gradium.ai/api/speech/tts`, US `https://us.api.gradium.ai/api/speech/tts` |
+| `GRADIUM_VOICE_ID` | Optional | `/api/partners/tts` | Defaults to `YTpq7expH9539ERJ`. Copy any custom voice `uid` from `studio.gradium.ai` → **Voice Library** or **Voice Design** |
 | `CLICKHOUSE_URL` | Optional | `/api/partners/event`, `/api/partners/stats` | ClickHouse Cloud HTTPS endpoint, e.g. `https://<id>.eu-central-1.aws.clickhouse.cloud:8443` (also accepts `CLICKHOUSE_HOST`) |
 | `CLICKHOUSE_USER` | Optional | `/api/partners/event`, `/api/partners/stats` | Defaults to `default` |
 | `CLICKHOUSE_PASSWORD` | Optional | `/api/partners/event`, `/api/partners/stats` | ClickHouse service password (also accepts `CLICKHOUSE_API_KEY`) |
@@ -201,6 +209,7 @@ Full request/response schemas and status codes are documented in [`docs/API_REFE
 |---|---|---|
 | `GET /api/health` | `server.ts` | Liveness check (`{ ok: true, app: 'Co-Host' }`) |
 | `POST /api/gemini/guard` | `src/server/geminiRoutes.ts` | Structured chat safety & intent classification (`question \| buy \| chatter \| attack`) |
+| `POST /api/gemini/tool-route` | `src/server/f13ToolAgent.ts` | Gemini Function Calling router invoking `f13_draw_diagram`, `highlight_product_part`, or `search_product_specs` |
 | `POST /api/gemini/answer` | `src/server/geminiRoutes.ts` | Scene-graph-grounded Q&A (≤ 20 words, exact label match, `needsWebCheck` flag) |
 | `POST /api/gemini/web-answer` | `src/server/geminiRoutes.ts` | Synthesizes Tavily results and verifies returned `sourceDomain` |
 | `POST /api/gemini/audio-description` | `src/server/geminiRoutes.ts` | Generates ordered top-to-bottom 30-second accessible product tour |
@@ -221,7 +230,8 @@ Full request/response schemas and status codes are documented in [`docs/API_REFE
 ├── Design.md                          # Living feature & architecture design document
 ├── SECURITY.md                        # Aikido security controls & threat model
 ├── docs/
-│   └── API_REFERENCE.md               # Detailed REST API & scene-graph contract
+│   ├── ARCHITECTURE.md                # Full system architecture, diagrams & demo runbook
+│   └── API_REFERENCE.md               # Detailed REST API, Gemini tools & scene-graph contract
 ├── src/
 │   ├── App.tsx                        # Root 4-screen state orchestrator & live pipeline
 │   ├── config/appConfig.ts            # Centralized models, timeouts, languages & security caps
@@ -231,7 +241,8 @@ Full request/response schemas and status codes are documented in [`docs/API_REFE
 │   │   └── seedProducts.ts            # 3 seeded catalog products with 5 facts each
 │   ├── server/
 │   │   ├── geminiClient.ts            # Singleton @google/genai server client
-│   │   ├── geminiRoutes.ts            # /api/gemini/* structured JSON & vision routes
+│   │   ├── f13ToolAgent.ts            # Gemini Function Calling declarations & F13 tool router
+│   │   ├── geminiRoutes.ts            # /api/gemini/* structured JSON, tools & vision routes
 │   │   ├── tavilyService.ts           # Server-side Tavily REST search + health probe
 │   │   ├── clickhouseService.ts       # Server-side ClickHouse Cloud HTTPS client + schema guard
 │   │   ├── gradiumTts.ts              # Server-side Gradium REST TTS client + cached probe
@@ -248,9 +259,9 @@ Full request/response schemas and status codes are documented in [`docs/API_REFE
 │   │   └── productStorage.ts          # localStorage catalog & settings persistence
 │   ├── components/
 │   │   ├── TopBar.tsx                 # Primary navigation (Live, Products, Dashboard, Credits, Settings)
-│   │   ├── LiveScreen.tsx             # Broadcast host console
-│   │   ├── OverlayPreview.tsx         # Live sanitized SVG stage, spotlight ring & clickable part chips
-│   │   ├── ChatConsole.tsx            # Viewer chat simulator, Demo Chat & newest-first Activity Log
+│   │   ├── LiveScreen.tsx             # Whatnot-inspired 3-column Live Seller Studio
+│   │   ├── OverlayPreview.tsx         # Dark Broadcast Monitor, pinned product bar & spotlight parts
+│   │   ├── ChatConsole.tsx            # Whatnot-style Live Chat feed, F13 tool button & composer
 │   │   ├── AutoCohostPanel.tsx        # Optional webcam Auto Co-Host (2 consecutive readings > 0.75)
 │   │   ├── ProductsScreen.tsx         # Product catalog manager
 │   │   ├── ProductCard.tsx            # Photo -> F13 overlay generator, cache picker & SVG upload
@@ -258,7 +269,7 @@ Full request/response schemas and status codes are documented in [`docs/API_REFE
 │   │   ├── CreditsScreen.tsx          # Partner credits & Aikido security checklist
 │   │   └── SettingsModal.tsx          # Live Partner Status Row, local URL test & Daylight/Dark theme
 │   ├── utils/logger.ts                # Info-level function & GenAI call logger (strips inlineData & secrets)
-│   └── tests/cohostCore.test.ts       # Deterministic node:test unit suite (6 suites)
+│   └── tests/cohostCore.test.ts       # Deterministic node:test unit suite (7 suites)
 ```
 
 ---

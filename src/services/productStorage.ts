@@ -69,7 +69,12 @@ export function loadSettings(): CoHostSettings {
   logFunctionCall('loadSettings');
   const defaults: CoHostSettings = {
     serverBaseUrl: APP_CONFIG.localServer.defaultBaseUrl,
-    theme: 'light',
+    theme: 'dark',
+    showChat: true,
+    stageAspect: 'vertical',
+    autoLevel: 'assist',
+    obsWsUrl: APP_CONFIG.obsWebSocket.defaultUrl,
+    obsOverlaySourceName: APP_CONFIG.obsWebSocket.defaultOverlaySourceName,
   };
   try {
     const raw = window.localStorage.getItem(APP_CONFIG.storageKeys.settings);
@@ -85,8 +90,29 @@ export function loadSettings(): CoHostSettings {
         serverBaseUrl = defaults.serverBaseUrl;
       }
     }
-    const theme = parsed.theme === 'dark' ? 'dark' : 'light';
-    return { serverBaseUrl, theme };
+    const theme = parsed.theme === 'light' ? 'light' : 'dark';
+    const showChat = parsed.showChat === false ? false : true;
+    const stageAspect = parsed.stageAspect === 'landscape' ? 'landscape' : 'vertical';
+    const autoLevel =
+      parsed.autoLevel === 'off' || parsed.autoLevel === 'auto' ? parsed.autoLevel : 'assist';
+    const obsWsUrl =
+      typeof parsed.obsWsUrl === 'string' && /^wss?:\/\//i.test(parsed.obsWsUrl.trim())
+        ? parsed.obsWsUrl.trim()
+        : defaults.obsWsUrl;
+    const obsOverlaySourceName =
+      typeof parsed.obsOverlaySourceName === 'string' && parsed.obsOverlaySourceName.trim()
+        ? parsed.obsOverlaySourceName.trim().slice(0, 80)
+        : defaults.obsOverlaySourceName;
+
+    return {
+      serverBaseUrl,
+      theme,
+      showChat,
+      stageAspect,
+      autoLevel,
+      obsWsUrl,
+      obsOverlaySourceName,
+    };
   } catch {
     return defaults;
   }
@@ -101,6 +127,8 @@ export function saveSettings(settings: CoHostSettings): void {
   logFunctionCall('saveSettings', {
     serverBaseUrl: settings.serverBaseUrl,
     theme: settings.theme,
+    stageAspect: settings.stageAspect ?? 'vertical',
+    autoLevel: settings.autoLevel ?? 'assist',
   });
   try {
     window.localStorage.setItem(APP_CONFIG.storageKeys.settings, JSON.stringify(settings));

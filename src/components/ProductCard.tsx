@@ -2,19 +2,18 @@
  * Product Configuration Card for Co-Host
  *
  * Feature Overview:
- * Manages a single product in the seller's catalog:
+ * Dark-glass product catalog card managing:
  * - Editable product name, price, buy link, and seller facts (one per line).
  * - Reference photo uploader (PNG/JPEG/WebP <= 5 MB) with preview.
  * - Per-language F13 overlay switcher (`en, de, tr, ar, fr, es`) with safe
  *   sanitized SVG thumbnail preview (mounted via `sanitizeSvgToElement`).
  * - "Make overlay" action: sends uploaded photo to `POST /api/draw` with
- *   `labels: true` and the chosen language, showing live elapsed seconds up to 300s.
+ *   `labels: true`, storing returned `svgId` + `svg` and tracking elapsed seconds.
  * - "Use saved drawing" picker: loads a cached F13 SVG from `GET /api/cache/{id}`.
- * - "Upload SVG" local fallback for offline testing.
+ * - "Upload SVG" local fallback.
  *
  * Use Cases:
- * - Preparing 3+ products with multi-language F13 drawings before going live.
- * - Updating seller-verified specs that ground Gemini Q&A and Audio Description.
+ * - Preparing multi-language F13 drawings and seller-verified facts before live shows.
  */
 
 import { ArrowUpRight, FolderOpen, ImagePlus, Loader2, Sparkles, Upload } from 'lucide-react';
@@ -34,9 +33,9 @@ interface ProductCardProps {
 }
 
 /**
- * Render an editable product card with F13 overlay generation and cache picker.
+ * Render an editable dark-glass product card with F13 overlay generation and cache picker.
  *
- * @param props - Product data, server URL, cached drawing list, and update/go-live handlers.
+ * @param props - Product data, server URL, cached drawing list, and callbacks.
  * @returns Product card article element.
  */
 export function ProductCard({
@@ -60,13 +59,9 @@ export function ProductCard({
   // Mount sanitized SVG preview safely via DOM API (never innerHTML).
   useEffect(() => {
     const host = svgPreviewRef.current;
-    if (!host) {
-      return;
-    }
+    if (!host) return;
     host.replaceChildren();
-    if (!currentSvg) {
-      return;
-    }
+    if (!currentSvg) return;
     try {
       const el = sanitizeSvgToElement(currentSvg);
       el.setAttribute('class', 'block h-full w-full object-contain');
@@ -79,9 +74,7 @@ export function ProductCard({
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) {
-      return;
-    }
+    if (!file) return;
     logFunctionCall('ProductCard.handlePhotoUpload', {
       productId: product.id,
       fileType: file.type,
@@ -121,12 +114,13 @@ export function ProductCard({
     setIsDrawing(true);
     setElapsedSec(0);
     setStatusMsg('Sending photo to F13 Espresso…');
+    onUpdate({ ...product, drawStatus: 'drawing' });
 
     try {
       const result = await drawWithF13(
         serverBaseUrl,
         {
-          request: product.name,
+          request: `A clean labelled product drawing of ${product.name}`,
           labels: true,
           language: selectedLang,
           image: product.photoDataUrl,
@@ -135,6 +129,8 @@ export function ProductCard({
       );
       onUpdate({
         ...product,
+        svgId: result.cacheId ?? product.svgId,
+        drawStatus: 'ready',
         svgs: {
           ...product.svgs,
           [selectedLang]: result.svg,
@@ -142,10 +138,11 @@ export function ProductCard({
       });
       setStatusMsg(`Overlay generated in ${result.seconds}s (${selectedLang.toUpperCase()}).`);
     } catch (err) {
+      onUpdate({ ...product, drawStatus: 'failed' });
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Could not reach F13 proxy. Check your local server in Settings.'
+          : 'Could not reach F13 proxy. Check your local server in Setup.'
       );
       setStatusMsg('');
     } finally {
@@ -169,6 +166,8 @@ export function ProductCard({
       const fetched = await getCachedDrawing(serverBaseUrl, selectedCacheId);
       onUpdate({
         ...product,
+        svgId: selectedCacheId,
+        drawStatus: 'ready',
         svgs: {
           ...product.svgs,
           [selectedLang]: fetched.svg,
@@ -186,9 +185,7 @@ export function ProductCard({
   const handleUploadSvgFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) {
-      return;
-    }
+    if (!file) return;
     logFunctionCall('ProductCard.handleUploadSvgFile', {
       productId: product.id,
       fileName: file.name,
@@ -200,6 +197,7 @@ export function ProductCard({
       const safeSvg = sanitizeSvgString(text);
       onUpdate({
         ...product,
+        drawStatus: 'ready',
         svgs: {
           ...product.svgs,
           [selectedLang]: safeSvg,
@@ -212,15 +210,12 @@ export function ProductCard({
   };
 
   return (
-    <article className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-      {/* Product identity & quick Go Live action */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+    <article className="cohost-glass flex flex-col gap-4 p-5">
+      {/* Product identity & Go Live */}
+      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-white/10 pb-3">
         <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="sm:col-span-2">
-            <label
-              htmlFor={`prod-name-${product.id}`}
-              className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-            >
+            <label htmlFor={`prod-name-${product.id}`} className="block text-[11px] font-medium text-slate-400">
               Product name
             </label>
             <input
@@ -228,14 +223,11 @@ export function ProductCard({
               type="text"
               value={product.name}
               onChange={(e) => onUpdate({ ...product, name: e.target.value })}
-              className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-950 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              className="mt-1 min-h-[36px] w-full rounded-xl border border-white/12 bg-black/40 px-2.5 py-1.5 text-sm font-semibold text-white"
             />
           </div>
           <div>
-            <label
-              htmlFor={`prod-price-${product.id}`}
-              className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-            >
+            <label htmlFor={`prod-price-${product.id}`} className="block text-[11px] font-medium text-slate-400">
               Price
             </label>
             <input
@@ -243,7 +235,7 @@ export function ProductCard({
               type="text"
               value={product.price}
               onChange={(e) => onUpdate({ ...product, price: e.target.value })}
-              className="font-mono-tabular mt-1 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-950 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              className="font-mono-tabular mt-1 min-h-[36px] w-full rounded-xl border border-white/12 bg-black/40 px-2.5 py-1.5 text-sm font-semibold text-[#19E3C4]"
             />
           </div>
         </div>
@@ -251,9 +243,9 @@ export function ProductCard({
         <button
           type="button"
           onClick={() => onGoLive(product.id, selectedLang)}
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 whitespace-nowrap transition-colors hover:bg-slate-100 cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#19E3C4]/35 bg-[#19E3C4]/10 px-3 py-1.5 text-xs font-semibold text-[#19E3C4] whitespace-nowrap transition-colors hover:bg-[#19E3C4]/20 cursor-pointer"
         >
-          <span>Open Live</span>
+          <span>Pin Live</span>
           <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -261,10 +253,8 @@ export function ProductCard({
       {/* Photo & F13 drawing thumbnails */}
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-            Product photo
-          </span>
-          <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
+          <span className="text-[11px] font-medium text-slate-400">Product photo</span>
+          <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/40">
             {product.photoDataUrl ? (
               <img
                 src={product.photoDataUrl}
@@ -273,12 +263,10 @@ export function ProductCard({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <span className="px-3 text-center text-xs text-slate-500 dark:text-slate-400">
-                No photo uploaded
-              </span>
+              <span className="px-3 text-center text-[11px] text-slate-500">No photo</span>
             )}
           </div>
-          <label className="inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800">
+          <label className="inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10">
             <ImagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Upload photo</span>
             <input
@@ -291,22 +279,22 @@ export function ProductCard({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-            <span className="font-medium">F13 drawing ({selectedLang.toUpperCase()})</span>
-            <span className="font-mono-tabular">
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <span className="font-medium">F13 SVG ({selectedLang.toUpperCase()})</span>
+            <span className="font-mono-tabular text-slate-500">
               {availableLangs.length > 0 ? availableLangs.join(', ') : 'none'}
             </span>
           </div>
-          <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700">
+          <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-white p-2">
             {currentSvg ? (
               <div ref={svgPreviewRef} className="h-full w-full" />
             ) : (
-              <span className="px-3 text-center text-xs text-slate-500">
-                No SVG for {selectedLang.toUpperCase()}
+              <span className="px-3 text-center text-[11px] text-slate-500">
+                No SVG ({selectedLang.toUpperCase()})
               </span>
             )}
           </div>
-          <label className="inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800">
+          <label className="inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10">
             <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Upload SVG</span>
             <input
@@ -319,8 +307,8 @@ export function ProductCard({
         </div>
       </div>
 
-      {/* Overlay language + F13 Make Overlay + Use Saved Drawing */}
-      <div className="space-y-2.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+      {/* Overlay language + F13 Make Overlay + Saved Drawing */}
+      <div className="space-y-2 border-t border-white/10 pt-3">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={`prod-lang-${product.id}`} className="sr-only">
             Overlay label language
@@ -329,7 +317,7 @@ export function ProductCard({
             id={`prod-lang-${product.id}`}
             value={selectedLang}
             onChange={(e) => setSelectedLang(e.target.value as SupportedLang)}
-            className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            className="min-h-[38px] rounded-xl border border-white/12 bg-black/50 px-2.5 py-1.5 text-xs font-medium text-slate-100"
           >
             {APP_CONFIG.languages.map((lang) => (
               <option key={lang.code} value={lang.code}>
@@ -342,16 +330,16 @@ export function ProductCard({
             type="button"
             onClick={handleMakeOverlay}
             disabled={isDrawing}
-            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+            className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#19E3C4] px-3 py-1.5 text-xs font-bold text-[#07090E] whitespace-nowrap transition-colors hover:bg-[#3df0d4] disabled:opacity-55 cursor-pointer"
           >
             {isDrawing ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">Drawing… {elapsedSec}s</span>
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+                <span className="font-mono-tabular">Drawing… {elapsedSec}s</span>
               </>
             ) : (
               <>
-                <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Make overlay</span>
               </>
             )}
@@ -366,11 +354,11 @@ export function ProductCard({
             id={`prod-cache-${product.id}`}
             value={selectedCacheId}
             onChange={(e) => setSelectedCacheId(e.target.value)}
-            className="min-h-[38px] min-w-0 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            className="min-h-[36px] min-w-0 w-full rounded-xl border border-white/12 bg-black/50 px-2.5 py-1 text-xs text-slate-200"
           >
             <option value="">
               {cachedDrawings.length > 0
-                ? 'Choose a saved drawing…'
+                ? 'Choose saved F13 drawing…'
                 : 'No cached drawings loaded'}
             </option>
             {cachedDrawings.map((item) => (
@@ -384,31 +372,26 @@ export function ProductCard({
             type="button"
             onClick={handleUseCached}
             disabled={cachedDrawings.length === 0 || !selectedCacheId}
-            className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 whitespace-nowrap transition-colors hover:bg-slate-50 disabled:opacity-45 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-200 whitespace-nowrap hover:bg-white/10 disabled:opacity-40 cursor-pointer"
           >
             <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Use saved drawing</span>
+            <span>Attach</span>
           </button>
         </div>
 
-        {statusMsg && (
-          <p className="text-xs text-slate-600 dark:text-slate-400">{statusMsg}</p>
-        )}
+        {statusMsg && <p className="text-[11px] text-[#19E3C4]">{statusMsg}</p>}
         {errorMsg && (
-          <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+          <p role="alert" className="text-[11px] font-medium text-[#FF4D5E]">
             {errorMsg}
           </p>
         )}
       </div>
 
       {/* Buy link + Seller Facts */}
-      <div className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+      <div className="space-y-2.5 border-t border-white/10 pt-3">
         <div>
-          <label
-            htmlFor={`prod-buy-${product.id}`}
-            className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-          >
-            Plain-text buy link (shown on &ldquo;buy&rdquo; chat messages)
+          <label htmlFor={`prod-buy-${product.id}`} className="block text-[11px] font-medium text-slate-400">
+            Plain-text buy link
           </label>
           <input
             id={`prod-buy-${product.id}`}
@@ -416,25 +399,22 @@ export function ProductCard({
             value={product.buyLink}
             onChange={(e) => onUpdate({ ...product, buyLink: e.target.value })}
             placeholder="shop.example/product"
-            className="font-mono-tabular mt-1 min-h-[36px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            className="font-mono-tabular mt-1 min-h-[34px] w-full rounded-xl border border-white/12 bg-black/40 px-2.5 py-1 text-xs text-slate-200"
           />
         </div>
 
         <div>
           <div className="flex items-center justify-between">
-            <label
-              htmlFor={`prod-facts-${product.id}`}
-              className="text-xs font-medium text-slate-600 dark:text-slate-400"
-            >
+            <label htmlFor={`prod-facts-${product.id}`} className="text-[11px] font-medium text-slate-400">
               Seller facts (one per line)
             </label>
-            <span className="font-mono-tabular text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-mono-tabular text-[11px] text-slate-500">
               {product.facts.length} facts
             </span>
           </div>
           <textarea
             id={`prod-facts-${product.id}`}
-            rows={5}
+            rows={4}
             value={product.facts.join('\n')}
             onChange={(e) =>
               onUpdate({
@@ -445,7 +425,7 @@ export function ProductCard({
                   .filter(Boolean),
               })
             }
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            className="mt-1 w-full rounded-xl border border-white/12 bg-black/40 px-2.5 py-2 text-xs leading-relaxed text-slate-200"
           />
         </div>
       </div>

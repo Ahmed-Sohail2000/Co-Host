@@ -23,6 +23,9 @@
 
 import type {
   AnalyticsEventPayload,
+  ClickHouseColumn,
+  ClickHouseOverview,
+  ClickHouseRecentEvent,
   EventKind,
   PartnerHealthItem,
   StatsRow,
@@ -365,3 +368,130 @@ export async function checkClickHouseHealth(): Promise<PartnerHealthItem> {
     };
   }
 }
+
+const DEFAULT_SCHEMA_COLUMNS: readonly ClickHouseColumn[] = [
+  { name: 'ts', type: 'UInt64', comment: 'Epoch milliseconds' },
+  { name: 'session', type: 'String', comment: 'Stream session ID' },
+  { name: 'product_id', type: 'String', comment: 'Catalog product ID' },
+  { name: 'label_id', type: 'String', comment: 'SVG scene label ID' },
+  { name: 'label', type: 'String', comment: 'Exact F13 SVG label' },
+  { name: 'kind', type: 'LowCardinality(String)', comment: 'question | highlight | blocked | audio_description' },
+  { name: 'viewer', type: 'String', comment: 'Viewer handle or host' },
+  { name: 'language', type: 'LowCardinality(String)', comment: 'ISO-639-1 code' },
+  { name: 'blocked', type: 'UInt8', comment: '1 if blocked by Aikido guard' },
+];
+
+/**
+ * Retrieve the live ClickHouse database structure (`DESCRIBE TABLE cohost_events`),
+ * event-kind totals, and the latest 12 streaming rows for the redesigned visual
+ * Analytics dashboard. Falls back seamlessly to schema metadata + memory buffer.
+ *
+ * @returns `ClickHouseOverview` snapshot.
+ */
+export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
+  logFunctionCall('fetchClickHouseOverview');
+
+  const emptyCounts: Record<EventKind, number> = {
+    question: 0,
+    highlight: 0,
+    blocked: 0,
+    audio_description: 0,
+  };
+
+  if (isClickHouseConfigured()) {
+    try {
+      await ensureClickHouseTable();
+      const [descRaw, countsRaw, recentRaw] = await Promise.all([
+        queryClickHouse('DESCRIBE TABLE cohost_events FORMAT JSON'),
+        queryClickHouse('SELECT kind, count() AS n FROM cohost_events GROUP BY kind FORMAT JSON'),
+        queryClickHouse(
+          'SELECT ts, product_id, label, kind, viewer, language, blocked FROM cohost_events ORDER BY ts DESC LIMIT 12 FORMAT JSON'
+        ),
+      ]);
+
+      const descParsed = JSON.parse(descRaw) as {
+        data?: Array<{ name?: string; type?: string; comment?: string }>;
+      };
+      const countsParsed = JSON.parse(countsRaw) as {
+        data?: Array<{ kind?: string; n?: number | string }>;
+      };
+      const recentParsed = JSON.parse(recentRaw) as {
+        data?: Array<Partial<ClickHouseRecentEvent>>;
+      };
+
+      const kindCounts: Record<EventKind, number> = { ...emptyCounts };
+      let totalRows = 0;
+      for (const row of countsParsed.data ?? []) {
+        const k = row.kind as EventKind;
+        const n = Number(row.n ?? 0);
+        totalRows += n;
+        if (k in kindCounts) {
+          kindCounts[k] = n;
+        }
+      }
+
+      const columns: ClickHouseColumn[] =
+        Array.isArray(descParsed.data) && descParsed.data.length > 0
+          ? descParsed.data.map((col) => ({
+              name: String(col.name ?? ''),
+              type: String(col.type ?? ''),
+              comment:
+                col.comment ||
+                DEFAULT_SCHEMA_COLUMNS.find((d) => d.name === col.name)?.comment ||
+                '',
+            }))
+          : [...DEFAULT_SCHEMA_COLUMNS];
+
+      const recentEvents: ClickHouseRecentEvent[] = (recentParsed.data ?? []).map((ev) => ({
+        ts: Number(ev.ts ?? Date.now()),
+        product_id: String(ev.product_id ?? ''),
+        label: String(ev.label ?? ''),
+        kind: (VALID_KINDS.includes(ev.kind as EventKind) ? ev.kind : 'question') as EventKind,
+        viewer: String(ev.viewer ?? ''),
+        language: String(ev.language ?? 'en'),
+        blocked: Number(ev.blocked ?? 0),
+      }));
+
+      return {
+        source: 'clickhouse',
+        tableName: 'cohost_events',
+        engine: 'MergeTree',
+        orderBy: '(product_id, ts)',
+        totalRows,
+        columns,
+        kindCounts,
+        recentEvents,
+      };
+    } catch {
+      // Fall through cleanly to memory overview.
+    }
+  }
+
+  const kindCounts: Record<EventKind, number> = { ...emptyCounts };
+  for (const ev of memoryEvents) {
+    kindCounts[ev.kind] = (kindCounts[ev.kind] ?? 0) + 1;
+  }
+
+  return {
+    source: 'memory',
+    tableName: 'cohost_events',
+    engine: 'MergeTree',
+    orderBy: '(product_id, ts)',
+    totalRows: memoryEvents.length,
+    columns: [...DEFAULT_SCHEMA_COLUMNS],
+    kindCounts,
+    recentEvents: [...memoryEvents]
+      .reverse()
+      .slice(0, 12)
+      .map((ev) => ({
+        ts: ev.ts,
+        product_id: ev.product_id,
+        label: ev.label,
+        kind: ev.kind,
+        viewer: ev.viewer,
+        language: ev.language,
+        blocked: ev.blocked,
+      })),
+  };
+}
+

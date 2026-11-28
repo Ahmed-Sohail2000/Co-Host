@@ -34,8 +34,11 @@ import {
   validateRecognitionResult,
   validateWebAnswerSource,
 } from '../services/responseValidators';
+import { scanFileContent } from '../server/aikidoScanner';
 import { cleanAnalyticsEvent } from '../server/clickhouseService';
+import { parseF13ToolCall } from '../server/f13ToolAgent';
 import { gradiumTTS } from '../server/gradiumTts';
+import { normalizeExtractedProduct } from '../server/videoProductAgent';
 import { buildSceneGraphFromGeometry, sceneForAI } from '../services/sceneGraphBuilder';
 import { sanitizeSvgString } from '../services/svgSanitizer';
 import { stripInlineData } from '../utils/logger';
@@ -232,3 +235,307 @@ test('cleanAnalyticsEvent whitelists ClickHouse schema fields and gradiumTTS use
     }
   }
 });
+
+test('parseF13ToolCall resolves f13_draw_diagram, validates highlight_product_part labels, and maps search_product_specs', () => {
+  const aiScene = {
+    labels: [
+      { id: 'L1', text: 'Laptop pocket', bbox: { x: 2, y: 32, w: 12, h: 6 }, anchor: { x: 34, y: 41 }, isTitle: false },
+      { id: 'L2', text: 'Main zipper', bbox: { x: 80, y: 20, w: 12, h: 4 }, anchor: { x: 52, y: 31 }, isTitle: false },
+    ],
+  };
+
+  const drawResult = parseF13ToolCall(
+    {
+      name: 'f13_draw_diagram',
+      args: {
+        request: 'Cutaway diagram of the padded 15-inch laptop pocket',
+        labels: true,
+        language: 'de',
+        reason: 'Drawing a German cutaway diagram of the laptop pocket with F13.',
+      },
+    },
+    aiScene,
+    'en'
+  );
+  assert.equal(drawResult.action, 'f13_draw');
+  assert.equal(drawResult.toolName, 'f13_draw_diagram');
+  assert.equal(drawResult.f13Request?.language, 'de');
+  assert.equal(drawResult.f13Request?.labels, true);
+  assert.ok(drawResult.f13Request?.request.includes('Cutaway diagram'));
+
+  const validHighlight = parseF13ToolCall(
+    {
+      name: 'highlight_product_part',
+      args: {
+        labelText: 'laptop pocket',
+        answer: 'Fits a 15-inch laptop in the padded sleeve.',
+        needsWebCheck: false,
+      },
+    },
+    aiScene,
+    'en'
+  );
+  assert.equal(validHighlight.action, 'highlight');
+  assert.equal(validHighlight.toolName, 'highlight_product_part');
+  assert.equal(validHighlight.labelText, 'Laptop pocket');
+  assert.equal(validHighlight.needsWebCheck, false);
+
+  const hallucinatedHighlight = parseF13ToolCall(
+    {
+      name: 'highlight_product_part',
+      args: { labelText: 'Solar panel', answer: 'No solar panel.', needsWebCheck: false },
+    },
+    aiScene,
+    'en'
+  );
+  assert.equal(hallucinatedHighlight.labelText, null);
+
+  const searchResult = parseF13ToolCall(
+    {
+      name: 'search_product_specs',
+      args: {
+        query: 'full-grain leather backpack average weight',
+        labelText: 'Main zipper',
+        fallbackAnswer: 'Checking verified web specs.',
+      },
+    },
+    aiScene,
+    'en'
+  );
+  assert.equal(searchResult.action, 'web_search');
+  assert.equal(searchResult.toolName, 'search_product_specs');
+  assert.equal(searchResult.needsWebCheck, true);
+  assert.equal(searchResult.searchQuery, 'full-grain leather backpack average weight');
+  assert.equal(searchResult.labelText, 'Main zipper');
+});
+
+test('Aikido scanFileContent detects SVG XSS & secret leaks while normalizeExtractedProduct sanitizes video products', () => {
+  const dirtySvg = `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>evil()</script><text x="10" y="20">Zipper</text></svg>`;
+  const scanDirty = scanFileContent('product.svg', dirtySvg);
+  assert.equal(scanDirty.status, 'flagged');
+  assert.ok(scanDirty.findings.length >= 2);
+  assert.ok(scanDirty.sanitizedPreview && !scanDirty.sanitizedPreview.includes('<script'));
+
+  const leakedSecret = `const key = "tvly-1234567890abcdef123456";`;
+  const scanLeak = scanFileContent('src/components/Demo.tsx', leakedSecret);
+  assert.equal(scanLeak.status, 'flagged');
+  assert.equal(scanLeak.findings[0].category, 'secrets');
+
+  const cleanSvg = scanFileContent(
+    'clean.svg',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text x="10" y="20">Handle</text></svg>'
+  );
+  assert.equal(cleanSvg.status, 'clean');
+  assert.equal(cleanSvg.findings.length, 0);
+
+  const normalized = normalizeExtractedProduct(
+    {
+      name: 'Studio Headphones',
+      price: '€189',
+      facts: ['30h battery', 'USB-C'],
+    },
+    'Studio headphones'
+  );
+  assert.equal(normalized.name, 'Studio Headphones');
+  assert.equal(normalized.price, '€189');
+  assert.ok(normalized.searchQuery.includes('Studio Headphones'));
+  assert.ok(normalized.svgPrompt.includes('Studio Headphones'));
+});
+
+test('chatQueueLogic groups duplicate questions (xN), enforces 200/50 caps, and gates Auto publishing', async () => {
+  const {
+    enqueueLiveChatMessage,
+    normalizeQuestionKey,
+    selectVisibleChatMessages,
+    shouldAutoPublishDraft,
+  } = await import('../services/chatQueueLogic');
+
+  assert.equal(
+    normalizeQuestionKey('Does a 15 inch laptop fit?!'),
+    normalizeQuestionKey('  does a 15 inch laptop fit  ')
+  );
+
+  let queue: import('../types/cohost').LiveChatMessage[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const res = enqueueLiveChatMessage(queue, {
+      id: `m-${i}`,
+      user: `buyer_${i}`,
+      text: 'Does a 15 inch laptop fit?',
+      timestamp: '12:00:00',
+      createdAtMs: 1000 + i * 100,
+      language: 'en',
+      platform: 'whatnot',
+      role: 'viewer',
+      duplicateCount: 1,
+      isQuestion: true,
+      status: 'queued',
+    });
+    queue = res.messages;
+  }
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].duplicateCount, 4);
+
+  // Fill > 200 unique messages and confirm 200 cap + 50 visible window
+  let bigQueue: import('../types/cohost').LiveChatMessage[] = [];
+  for (let i = 0; i < 215; i += 1) {
+    bigQueue = enqueueLiveChatMessage(bigQueue, {
+      id: `u-${i}`,
+      user: 'viewer',
+      text: `Unique question number ${i}`,
+      timestamp: '12:00:00',
+      createdAtMs: 2000 + i,
+      language: 'en',
+      platform: 'whatnot',
+      role: 'viewer',
+      duplicateCount: 1,
+      isQuestion: i % 2 === 0,
+      status: 'queued',
+    }).messages;
+  }
+  assert.equal(bigQueue.length, 200);
+  assert.equal(selectVisibleChatMessages(bigQueue, 'all').length, 50);
+
+  // Auto publish safety gate
+  assert.equal(
+    shouldAutoPublishDraft(
+      'auto',
+      {
+        productId: 'bag',
+        labelText: 'Laptop pocket',
+        answer: 'Fits up to 15-inch laptops.',
+        fromFacts: true,
+        confidence: 0.9,
+        needsSeller: false,
+        sourceKind: 'seller',
+        sourceDomain: null,
+        sourceUrl: null,
+      },
+      true
+    ),
+    true
+  );
+  assert.equal(
+    shouldAutoPublishDraft(
+      'auto',
+      {
+        productId: 'bag',
+        labelText: null,
+        answer: 'Ask the seller about discounts.',
+        fromFacts: false,
+        confidence: 0.95,
+        needsSeller: true,
+        sourceKind: 'seller',
+        sourceDomain: null,
+        sourceUrl: null,
+      },
+      true
+    ),
+    false
+  );
+  assert.equal(
+    shouldAutoPublishDraft(
+      'assist',
+      {
+        productId: 'bag',
+        labelText: 'Laptop pocket',
+        answer: 'Fits up to 15-inch laptops.',
+        fromFacts: true,
+        confidence: 0.95,
+        needsSeller: false,
+        sourceKind: 'seller',
+        sourceDomain: null,
+        sourceUrl: null,
+      },
+      true
+    ),
+    false
+  );
+});
+
+test('CameraCoHostTracker requires 3 consecutive frames >= 0.75 to suggest switch and 2 frames for part spotlight', async () => {
+  const { CameraCoHostTracker } = await import('../services/cameraCoHostLogic');
+  const tracker = new CameraCoHostTracker(0.75, 3, 2);
+
+  assert.equal(
+    tracker.record(
+      { productId: 'headphones', confidence: 0.85, partInView: null, holding: true },
+      'bag'
+    ).suggestProductId,
+    null
+  );
+  assert.equal(
+    tracker.record(
+      { productId: 'headphones', confidence: 0.88, partInView: null, holding: true },
+      'bag'
+    ).suggestProductId,
+    null
+  );
+  const third = tracker.record(
+    { productId: 'headphones', confidence: 0.91, partInView: null, holding: true },
+    'bag'
+  );
+  assert.equal(third.suggestProductId, 'headphones');
+
+  const p1 = tracker.record(
+    { productId: 'bag', confidence: 0.9, partInView: 'Laptop pocket', holding: true },
+    'bag'
+  );
+  assert.equal(p1.softSpotlightPart, null);
+  const p2 = tracker.record(
+    { productId: 'bag', confidence: 0.9, partInView: 'Laptop pocket', holding: true },
+    'bag'
+  );
+  assert.equal(p2.softSpotlightPart, 'Laptop pocket');
+});
+
+test('normalizeChatEvaluation enforces price/discount needsSeller and validateCameraWatchResult filters unknowns', async () => {
+  const { normalizeChatEvaluation } = await import('../server/chatEvaluateAgent');
+  const { validateCameraWatchResult } = await import('../server/cameraWatchAgent');
+
+  const scene = {
+    labels: [
+      { id: 'L1', text: 'Laptop pocket', bbox: { x: 0, y: 0, w: 10, h: 10 }, anchor: { x: 10, y: 10 }, isTitle: false },
+    ],
+  };
+
+  const discountRes = normalizeChatEvaluation(
+    {
+      isQuestion: true,
+      safe: true,
+      productId: 'bag',
+      labelText: 'laptop pocket',
+      answer: 'Maybe 20% off today.',
+      fromFacts: false,
+      confidence: 0.9,
+      needsSeller: false,
+    },
+    {
+      message: 'Can you give me a discount code?',
+      pinnedProduct: { id: 'bag', name: 'Leather backpack', price: '€129', facts: ['15-inch laptop sleeve'] },
+      catalog: [{ id: 'bag', name: 'Leather backpack', price: '€129' }],
+      scene,
+    }
+  );
+  assert.equal(discountRes.needsSeller, true);
+  assert.equal(discountRes.labelText, 'Laptop pocket');
+
+  const camValid = validateCameraWatchResult(
+    { productId: 'bag', confidence: 0.84, partInView: 'laptop pocket', holding: true },
+    [
+      { id: 'bag', name: 'Leather backpack', labels: ['Laptop pocket'] },
+      { id: 'headphones', name: 'Wireless headphones', labels: ['Ear cushion'] },
+    ]
+  );
+  assert.equal(camValid.productId, 'bag');
+  assert.equal(camValid.partInView, 'Laptop pocket');
+
+  const camHallucinated = validateCameraWatchResult(
+    { productId: 'unknown-sku', confidence: 0.9, partInView: 'Flux capacitor', holding: true },
+    [{ id: 'bag', name: 'Leather backpack', labels: ['Laptop pocket'] }]
+  );
+  assert.equal(camHallucinated.productId, 'none');
+  assert.equal(camHallucinated.partInView, null);
+});
+
+
+

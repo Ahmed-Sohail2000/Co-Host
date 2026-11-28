@@ -19,11 +19,16 @@
 import type {
   AnswerResult,
   AudioDescriptionTour,
+  CameraWatchResult,
+  ChatEvaluateResult,
+  ExtractedVideoProduct,
   GuardResult,
+  LabelExplanationResult,
   RecognitionResult,
   SceneForAI,
   SupportedLang,
   TavilySearchResult,
+  ToolRouteResult,
   WebAnswerResult,
 } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
@@ -145,4 +150,112 @@ export async function recognizeProductFrame(params: {
     frameLength: params.frameDataUrl.length,
   });
   return postGemini<RecognitionResult>('/api/gemini/recognize', params);
+}
+
+/**
+ * Route a viewer question through Gemini Function Calling (`/api/gemini/tool-route`)
+ * so Gemini can autonomously call `f13_draw_diagram`, `highlight_product_part`,
+ * or `search_product_specs`.
+ *
+ * @param params - Product info, viewer question, language, facts, and `SceneForAI`.
+ * @returns Structured `ToolRouteResult` with tool call arguments.
+ */
+export async function routeViewerQuestionWithTools(params: {
+  productName: string;
+  price: string;
+  question: string;
+  language: SupportedLang;
+  facts: string[];
+  scene: SceneForAI;
+}): Promise<ToolRouteResult> {
+  logFunctionCall('routeViewerQuestionWithTools', {
+    productName: params.productName,
+    language: params.language,
+    labelCount: params.scene.labels.length,
+  });
+  return postGemini<ToolRouteResult>('/api/gemini/tool-route', params);
+}
+
+/**
+ * Extract a structured live-stream product, Tavily search query, and F13 SVG
+ * prompt from a captured live video frame and/or seller speech transcript.
+ *
+ * @param params - Optional frame data URL, live transcript, and language.
+ * @returns Structured `ExtractedVideoProduct`.
+ */
+export async function extractProductFromVideo(params: {
+  frameDataUrl?: string;
+  transcript?: string;
+  language: SupportedLang;
+}): Promise<ExtractedVideoProduct> {
+  logFunctionCall('extractProductFromVideo', {
+    hasFrame: Boolean(params.frameDataUrl),
+    transcriptLength: params.transcript?.length ?? 0,
+    language: params.language,
+  });
+  return postGemini<ExtractedVideoProduct>('/api/gemini/extract-product', params);
+}
+
+/**
+ * Generate a concise spoken explanation for a selected F13 SVG text label so
+ * Gradium TTS can explain it aloud immediately on selection.
+ *
+ * @param params - Product metadata, clicked SVG label text, facts, optional Tavily results, and language.
+ * @returns `LabelExplanationResult`.
+ */
+export async function explainSvgLabel(params: {
+  productName: string;
+  price: string;
+  labelText: string;
+  language: SupportedLang;
+  facts: string[];
+  webResults?: TavilySearchResult[];
+}): Promise<LabelExplanationResult> {
+  logFunctionCall('explainSvgLabel', {
+    productName: params.productName,
+    labelText: params.labelText,
+    language: params.language,
+  });
+  return postGemini<LabelExplanationResult>('/api/gemini/explain-label', params);
+}
+
+/**
+ * Evaluate an incoming live-shopping chat message in one structured Gemini pass
+ * (`/api/gemini/chat-evaluate`).
+ *
+ * @param params - Viewer, message, language, pinned product facts, catalog, and scene graph.
+ * @returns Validated `ChatEvaluateResult`.
+ */
+export async function evaluateChatMessage(params: {
+  viewer: string;
+  message: string;
+  language: SupportedLang;
+  pinnedProduct: { id: string; name: string; price: string; facts: string[] };
+  catalog: Array<{ id: string; name: string; price: string }>;
+  scene: SceneForAI;
+}): Promise<ChatEvaluateResult> {
+  logFunctionCall('evaluateChatMessage', {
+    viewer: params.viewer,
+    language: params.language,
+    pinnedProductId: params.pinnedProduct.id,
+  });
+  return postGemini<ChatEvaluateResult>('/api/gemini/chat-evaluate', params);
+}
+
+/**
+ * Send one 768x768 JPEG camera frame (<= 1 FPS) to `/api/gemini/camera-watch`
+ * to detect held product and partInView without describing people.
+ *
+ * @param params - Frame data URL and catalog products with scene labels.
+ * @returns Validated `CameraWatchResult`.
+ */
+export async function watchCameraFrame(params: {
+  frameDataUrl: string;
+  products: Array<{ id: string; name: string; labels: string[] }>;
+}): Promise<CameraWatchResult> {
+  logFunctionCall('watchCameraFrame', {
+    productCount: params.products.length,
+    frameLength: params.frameDataUrl.length,
+  });
+  return postGemini<CameraWatchResult>('/api/gemini/camera-watch', params);
 }

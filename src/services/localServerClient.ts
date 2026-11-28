@@ -126,12 +126,17 @@ export async function drawWithF13(
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({
+              ...payload,
+              prompt: payload.request,
+            }),
           },
           APP_CONFIG.localServer.drawTimeoutMs
         );
 
         const body = (await res.json().catch(() => ({}))) as {
+          id?: string;
+          svg?: string;
           choices?: Array<{ message?: { content?: string } }>;
           _seconds?: number;
           _id?: string;
@@ -139,7 +144,7 @@ export async function drawWithF13(
         };
 
         if (res.ok) {
-          const rawSvg = body.choices?.[0]?.message?.content;
+          const rawSvg = body.svg || body.choices?.[0]?.message?.content;
           if (!rawSvg) {
             throw new Error('F13 returned a response without SVG content.');
           }
@@ -147,7 +152,7 @@ export async function drawWithF13(
           return {
             svg: safeSvg,
             seconds: body._seconds ?? Number(((Date.now() - startedAt) / 1000).toFixed(1)),
-            cacheId: body._id,
+            cacheId: body.id || body._id,
           };
         }
 
@@ -232,13 +237,16 @@ export async function getCachedDrawing(
   };
 }
 
+let lastStatePushAt = 0;
+let pendingStateTimer: ReturnType<typeof setTimeout> | null = null;
+
 /**
  * Push live overlay state to the local server (`POST /api/state`) so OBS
  * Browser Source (`overlay.html`) shows/hides the product, rings a part, or
- * displays an answer card.
+ * displays an answer card. Debounced to at most 5 POSTs per second (200 ms).
  *
  * @param baseUrl - Normalized local server base URL.
- * @param state - Complete `OverlayStatePayload`.
+ * @param state - Complete `OverlayStatePayload` including `svgId`, `chat`, and `layout`.
  * @returns Updated version number from the server.
  */
 export async function pushOverlayState(
@@ -249,10 +257,30 @@ export async function pushOverlayState(
     baseUrl,
     visible: state.visible,
     product: state.product.name,
+    svgId: state.svgId ?? null,
     highlight: state.highlight,
     hasCard: Boolean(state.card?.text),
+    layout: state.layout ?? 'vertical',
     lang: state.lang,
   });
+
+  const now = Date.now();
+  const minInterval = APP_CONFIG.localServer.stateMinIntervalMs;
+  const waitMs = Math.max(0, lastStatePushAt + minInterval - now);
+
+  if (waitMs > 0) {
+    if (pendingStateTimer) {
+      clearTimeout(pendingStateTimer);
+    }
+    await new Promise<void>((resolve) => {
+      pendingStateTimer = setTimeout(() => {
+        pendingStateTimer = null;
+        resolve();
+      }, waitMs);
+    });
+  }
+  lastStatePushAt = Date.now();
+
   const res = await fetchWithTimeout(
     `${baseUrl}/api/state`,
     {

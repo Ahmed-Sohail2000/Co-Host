@@ -1,27 +1,42 @@
 /**
- * Live Seller Analytics Dashboard & F13 Chart Screen for Co-Host
+ * Interactive Visual Analytics & ClickHouse Database Structure Dashboard
  *
  * Feature Overview:
- * Polls `GET /api/stats` on the local Co-Host server (ClickHouse) every 3
- * seconds and visualizes the most-asked product parts with crisp tabular
- * numerals and proportional horizontal bars. Falls back cleanly to local
- * session counts when the local server is offline so the seller still sees live
- * feedback during standalone testing. Includes a "Draw with F13" button that
- * sends `"bar chart of the parts viewers asked about most: <label n, ...>"` to
- * `POST /api/draw`, sanitizes the returned SVG, and renders it inline.
+ * Dark-glass broadcast analytics dashboard fed live from ClickHouse Cloud
+ * (`cohost_events`) every 3 seconds:
+ * - Four tabular-numeral KPI cards (`Total Events`, `Questions`, `Highlights`,
+ *   `Blocked`).
+ * - Interactive **Product Filter Tabs** controlling the Top SVG Parts bar chart
+ *   with electric teal `#19E3C4` bars.
+ * - Interactive **Event Mix Donut SVG** paired with a tabbed **F13 Vector Chart**
+ *   generator (`POST /api/draw`).
+ * - Interactive **ClickHouse Database Inspector** toggling between the live
+ *   `cohost_events` `MergeTree` **Schema** (`DESCRIBE TABLE`) and latest
+ *   live **Streaming Rows**.
  *
  * Use Cases:
- * - Demonstrating ClickHouse real-time event aggregation during the live stream.
- * - Demonstrating F13 Espresso's chart-generation capability on live viewer data.
+ * - Reviewing real-time ClickHouse engagement metrics and table schema mid-show.
+ * - Generating an F13 vector chart directly from live ClickHouse part counts.
  */
 
-import { BarChart3, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  BarChart3,
+  Database,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Table2,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APP_CONFIG } from '../config/appConfig';
 import { drawWithF13 } from '../services/localServerClient';
-import { fetchStatsWithFallback, type StatsSourceKind } from '../services/partnerApiClient';
+import {
+  fetchClickHouseOverviewClient,
+  fetchStatsWithFallback,
+  type StatsSourceKind,
+} from '../services/partnerApiClient';
 import { sanitizeSvgToElement } from '../services/svgSanitizer';
-import type { Product, StatsRow } from '../types/cohost';
+import type { ClickHouseOverview, EventKind, Product, StatsRow } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
 
 interface DashboardScreenProps {
@@ -36,12 +51,95 @@ interface DashboardScreenProps {
   };
 }
 
+const KIND_STYLE: Record<EventKind, { label: string; color: string }> = {
+  question: { label: 'Questions', color: '#19E3C4' },
+  highlight: { label: 'Highlights', color: '#FFB020' },
+  audio_description: { label: 'Audio Tours', color: '#38BDF8' },
+  blocked: { label: 'Blocked', color: '#FF4D5E' },
+};
+
 /**
- * Render the Dashboard analytics screen with 3-second ClickHouse polling and
- * F13 bar-chart generation.
+ * Render an interactive SVG donut chart showing ClickHouse event-kind proportions.
  *
- * @param props - Server URL, products, local fallback stats, and session counters.
- * @returns Dashboard layout.
+ * @param props - Counts per `EventKind`.
+ * @returns Donut chart SVG + legend.
+ */
+function EventMixDonut({ counts }: { counts: Record<EventKind, number> }) {
+  const entries = (Object.keys(KIND_STYLE) as EventKind[]).map((k) => ({
+    kind: k,
+    label: KIND_STYLE[k].label,
+    color: KIND_STYLE[k].color,
+    value: counts[k] ?? 0,
+  }));
+  const total = entries.reduce((sum, e) => sum + e.value, 0);
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+
+  let offset = 0;
+
+  return (
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:justify-around">
+      <div className="relative h-40 w-40 shrink-0">
+        <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90">
+          <circle
+            cx="75"
+            cy="75"
+            r={radius}
+            fill="none"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="18"
+          />
+          {total > 0 &&
+            entries.map((item) => {
+              if (item.value <= 0) return null;
+              const segLen = (item.value / total) * circumference;
+              const currentOffset = offset;
+              offset += segLen;
+              return (
+                <circle
+                  key={item.kind}
+                  cx="75"
+                  cy="75"
+                  r={radius}
+                  fill="none"
+                  stroke={item.color}
+                  strokeWidth="18"
+                  strokeDasharray={`${segLen} ${circumference - segLen}`}
+                  strokeDashoffset={-currentOffset}
+                />
+              );
+            })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="font-mono-tabular text-2xl font-bold text-white">{total}</span>
+          <span className="text-[11px] font-medium text-slate-400">events</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-x-5 gap-y-2.5 sm:grid-cols-1">
+        {entries.map((item) => (
+          <div key={item.kind} className="flex items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-2">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                style={{ backgroundColor: item.color }}
+                aria-hidden="true"
+              />
+              <span className="font-medium text-slate-300">{item.label}</span>
+            </div>
+            <span className="font-mono-tabular font-bold text-white">{item.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Render the dark-glass visual Analytics & ClickHouse Database Dashboard.
+ *
+ * @param props - Server URL, products, fallback stats, and session counters.
+ * @returns Visual analytics dashboard.
  */
 export function DashboardScreen({
   serverBaseUrl,
@@ -51,68 +149,69 @@ export function DashboardScreen({
 }: DashboardScreenProps) {
   const [serverRows, setServerRows] = useState<StatsRow[]>([]);
   const [dataSource, setDataSource] = useState<StatsSourceKind>('memory');
-  const [lastUpdated, setLastUpdated] = useState<string>('');
-  const [chartSvg, setChartSvg] = useState<string>('');
+  const [overview, setOverview] = useState<ClickHouseOverview | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string>('all');
+  const [rightPanelTab, setRightPanelTab] = useState<'mix' | 'f13'>('mix');
+  const [dbTab, setDbTab] = useState<'schema' | 'rows'>('schema');
+
+  const [chartSvg, setChartSvg] = useState('');
   const [isDrawingChart, setIsDrawingChart] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [chartError, setChartError] = useState<string | null>(null);
   const chartHostRef = useRef<HTMLDivElement | null>(null);
 
-  const pollStats = useCallback(async () => {
+  const pollAll = useCallback(async () => {
     try {
-      const res = await fetchStatsWithFallback(serverBaseUrl);
-      setServerRows(res.rows);
-      setDataSource(res.source);
-      setLastUpdated(new Date().toLocaleTimeString([], { hour12: false }));
+      const [statsRes, chOverview] = await Promise.all([
+        fetchStatsWithFallback(serverBaseUrl),
+        fetchClickHouseOverviewClient().catch(() => null),
+      ]);
+      setServerRows(statsRes.rows);
+      setDataSource(statsRes.source);
+      if (chOverview) setOverview(chOverview);
     } catch {
       setDataSource('memory');
     }
   }, [serverBaseUrl]);
 
   useEffect(() => {
-    void pollStats();
-    const timer = window.setInterval(() => {
-      void pollStats();
-    }, APP_CONFIG.dashboard.pollIntervalMs);
+    void pollAll();
+    const timer = window.setInterval(() => void pollAll(), APP_CONFIG.dashboard.pollIntervalMs);
     return () => window.clearInterval(timer);
-  }, [pollStats]);
+  }, [pollAll]);
 
-  // Mount sanitized F13 bar chart SVG safely into DOM.
   useEffect(() => {
     const host = chartHostRef.current;
-    if (!host) {
-      return;
-    }
+    if (!host) return;
     host.replaceChildren();
-    if (!chartSvg) {
-      return;
-    }
+    if (!chartSvg) return;
     try {
       const el = sanitizeSvgToElement(chartSvg);
       el.setAttribute('class', 'block h-auto w-full');
       host.appendChild(el);
     } catch {
-      setChartError('Could not render returned F13 chart SVG.');
+      setChartError('Could not render F13 chart SVG.');
     }
-  }, [chartSvg]);
+  }, [chartSvg, rightPanelTab]);
 
   const activeRows = useMemo(() => {
-    const source =
+    const base =
       dataSource === 'clickhouse' || dataSource === 'local-server'
         ? serverRows
         : serverRows.length > 0
           ? serverRows
           : localQuestionStats;
-    return [...source]
+    const filtered =
+      selectedProductId === 'all'
+        ? base
+        : base.filter((r) => r.product_id === selectedProductId);
+    return [...filtered]
       .filter((r) => r.n > 0)
       .sort((a, b) => b.n - a.n)
       .slice(0, APP_CONFIG.dashboard.maxChartBars);
-  }, [dataSource, serverRows, localQuestionStats]);
+  }, [dataSource, serverRows, localQuestionStats, selectedProductId]);
 
-  const maxCount = useMemo(
-    () => Math.max(1, ...activeRows.map((r) => r.n)),
-    [activeRows]
-  );
+  const maxCount = useMemo(() => Math.max(1, ...activeRows.map((r) => r.n)), [activeRows]);
 
   const productNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -120,11 +219,30 @@ export function DashboardScreen({
     return map;
   }, [products]);
 
+  const combinedKindCounts = useMemo<Record<EventKind, number>>(() => {
+    if (overview && overview.totalRows > 0) {
+      return overview.kindCounts;
+    }
+    return {
+      question: sessionCounters.questions,
+      highlight: sessionCounters.highlights,
+      blocked: sessionCounters.blocked,
+      audio_description: sessionCounters.audioDescriptions,
+    };
+  }, [overview, sessionCounters]);
+
+  const totalEvents =
+    combinedKindCounts.question +
+    combinedKindCounts.highlight +
+    combinedKindCounts.blocked +
+    combinedKindCounts.audio_description;
+
   const handleDrawF13Chart = async () => {
     logFunctionCall('DashboardScreen.handleDrawF13Chart', { rowCount: activeRows.length });
     setChartError(null);
+    setRightPanelTab('f13');
     if (activeRows.length === 0) {
-      setChartError('Ask a few viewer questions on the Live screen first so there is data to plot.');
+      setChartError('Log a highlight or question in Live first.');
       return;
     }
 
@@ -132,170 +250,161 @@ export function DashboardScreen({
       .slice(0, 6)
       .map((row) => `${row.label || 'General'} ${row.n}`)
       .join(', ');
-    const prompt = `bar chart of the parts viewers asked about most: ${summaryPairs}`;
-
     setIsDrawingChart(true);
     setElapsedSec(0);
     try {
       const res = await drawWithF13(
         serverBaseUrl,
-        { request: prompt },
+        { request: `bar chart of the parts viewers asked about most: ${summaryPairs}` },
         (sec) => setElapsedSec(sec)
       );
       setChartSvg(res.svg);
     } catch (err) {
-      setChartError(
-        err instanceof Error
-          ? err.message
-          : 'Could not reach F13 proxy at your configured server URL.'
-      );
+      setChartError(err instanceof Error ? err.message : 'F13 server unreachable.');
     } finally {
       setIsDrawingChart(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-5">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-white">
-            Viewer analytics
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Polls ClickHouse (<span className="font-mono-tabular">/api/partners/stats</span>) every 3 seconds.{' '}
-            <span>
-              Source:{' '}
-              <strong className="font-semibold text-slate-900 dark:text-slate-100">
-                {dataSource === 'clickhouse'
-                  ? `ClickHouse Cloud (${lastUpdated || 'live'})`
-                  : dataSource === 'local-server'
-                    ? `Local server (${lastUpdated || 'live'})`
-                    : `In-memory fallback (${lastUpdated || 'session'})`}
-              </strong>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white">Dashboard</h1>
+          <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
+            <span className="font-semibold text-[#19E3C4]">
+              {overview?.source === 'clickhouse' || dataSource === 'clickhouse'
+                ? 'ClickHouse Cloud'
+                : 'Session Memory'}
             </span>
-          </p>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono-tabular">cohost_events</span>
+            <span aria-hidden="true">·</span>
+            <span>3s live sync</span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void pollStats()}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            onClick={() => void pollAll()}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 whitespace-nowrap hover:bg-white/10 cursor-pointer"
           >
-            <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Refresh</span>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Sync</span>
           </button>
-
           <button
             type="button"
             onClick={handleDrawF13Chart}
             disabled={isDrawingChart || activeRows.length === 0}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#19E3C4] px-3.5 py-1.5 text-xs font-bold text-[#07090E] whitespace-nowrap hover:bg-[#3df0d4] disabled:opacity-45 cursor-pointer"
           >
             {isDrawingChart ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">Drawing chart… {elapsedSec}s</span>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span className="font-mono-tabular">{elapsedSec}s</span>
               </>
             ) : (
               <>
-                <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Draw with F13</span>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>F13 Chart</span>
               </>
             )}
           </button>
         </div>
       </div>
 
-      {/* Session KPI Strip */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-            Questions answered
-          </p>
-          <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-950 dark:text-white">
-            {sessionCounters.questions}
+      {/* 4 Clean KPI Tiles */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="cohost-glass px-4 py-3.5">
+          <span className="text-xs font-medium text-slate-400">Total Events</span>
+          <p className="font-mono-tabular mt-1 text-2xl font-bold text-white">{totalEvents}</p>
+        </div>
+        <div className="cohost-glass px-4 py-3.5">
+          <span className="text-xs font-medium text-slate-400">Questions</span>
+          <p className="font-mono-tabular mt-1 text-2xl font-bold text-[#19E3C4]">
+            {combinedKindCounts.question}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-            Part highlights
-          </p>
-          <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-950 dark:text-white">
-            {sessionCounters.highlights}
+        <div className="cohost-glass px-4 py-3.5">
+          <span className="text-xs font-medium text-slate-400">SVG Highlights</span>
+          <p className="font-mono-tabular mt-1 text-2xl font-bold text-[#FFB020]">
+            {combinedKindCounts.highlight}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-            Attacks blocked
-          </p>
-          <p className="font-mono-tabular mt-1 text-2xl font-bold text-red-600 dark:text-red-400">
-            {sessionCounters.blocked}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-            Audio descriptions
-          </p>
-          <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-950 dark:text-white">
-            {sessionCounters.audioDescriptions}
+        <div className="cohost-glass px-4 py-3.5">
+          <span className="text-xs font-medium text-slate-400">Blocked</span>
+          <p className="font-mono-tabular mt-1 text-2xl font-bold text-[#FF4D5E]">
+            {combinedKindCounts.blocked}
           </p>
         </div>
       </div>
 
-      {/* Main Analytics Split */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section
-          aria-label="Most asked product parts"
-          className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-7 dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-            <h2 className="font-display text-base font-semibold text-slate-950 dark:text-white">
-              Most-asked parts
-            </h2>
-            <span className="font-mono-tabular text-xs text-slate-500 dark:text-slate-400">
-              {activeRows.length} tracked
-            </span>
+      {/* Visual Charts Row */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <section aria-label="Top SVG parts chart" className="cohost-glass p-5 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <h2 className="font-display text-sm font-bold text-white">Top SVG parts</h2>
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-black/40 p-0.5">
+              <button
+                type="button"
+                onClick={() => setSelectedProductId('all')}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  selectedProductId === 'all'
+                    ? 'bg-[#19E3C4] text-[#07090E]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                All
+              </button>
+              {products.slice(0, 3).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedProductId(p.id)}
+                  className={`max-w-[110px] truncate rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    selectedProductId === p.id
+                      ? 'bg-[#19E3C4] text-[#07090E]'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
           </div>
 
           {activeRows.length === 0 ? (
-            <div className="flex min-h-[220px] flex-col items-center justify-center text-center">
-              <BarChart3 className="h-8 w-8 text-slate-400" aria-hidden="true" />
-              <p className="mt-3 text-sm font-medium text-slate-900 dark:text-slate-100">
-                No viewer questions recorded yet
-              </p>
-              <p className="mt-1 max-w-sm text-xs text-slate-600 dark:text-slate-400">
-                Send questions or run Demo chat on the Live screen to see live ClickHouse bars populate automatically.
-              </p>
+            <div className="flex min-h-[190px] flex-col items-center justify-center text-center text-xs text-slate-400">
+              <BarChart3 className="h-7 w-7 text-slate-600" aria-hidden="true" />
+              <p className="mt-2">Tap SVG parts or answer questions in Live to populate bars.</p>
             </div>
           ) : (
-            <div data-testid="stats-bars" className="mt-4 space-y-3.5">
+            <div data-testid="stats-bars" className="mt-4 space-y-3">
               {activeRows.map((row) => {
-                const widthPct = Math.max(6, Math.round((row.n / maxCount) * 100));
+                const widthPct = Math.max(8, Math.round((row.n / maxCount) * 100));
                 const prodLabel = productNameById.get(row.product_id) || row.product_id;
                 return (
                   <div
                     key={`${row.product_id}-${row.label}`}
-                    className="grid grid-cols-1 gap-1.5 sm:grid-cols-[210px_1fr_44px] sm:items-center sm:gap-3"
+                    className="grid grid-cols-1 gap-1 sm:grid-cols-[180px_1fr_38px] sm:items-center sm:gap-3"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-slate-950 dark:text-white">
-                        {row.label || 'General question'}
+                      <p className="truncate text-xs font-semibold text-white">
+                        {row.label || 'General'}
                       </p>
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                        {prodLabel}
-                      </p>
+                      <p className="truncate text-[11px] text-slate-400">{prodLabel}</p>
                     </div>
-                    <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
                       <div
-                        className="h-full rounded-full bg-blue-600 transition-all duration-300 dark:bg-blue-500"
+                        className="h-full rounded-full bg-[#19E3C4] transition-all duration-300"
                         style={{ width: `${widthPct}%` }}
                       />
                     </div>
-                    <div className="font-mono-tabular text-right text-sm font-semibold text-slate-950 dark:text-white">
+                    <span className="font-mono-tabular text-right text-xs font-bold text-white">
                       {row.n}
-                    </div>
+                    </span>
                   </div>
                 );
               })}
@@ -303,36 +412,170 @@ export function DashboardScreen({
           )}
         </section>
 
+        {/* Event Mix Donut / F13 SVG Chart */}
         <section
-          aria-label="F13 generated chart"
-          className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900"
+          aria-label="Event breakdown and F13 chart"
+          className="cohost-glass p-5 lg:col-span-5"
         >
-          <div className="border-b border-slate-200 pb-3 dark:border-slate-800">
-            <h2 className="font-display text-base font-semibold text-slate-950 dark:text-white">
-              F13 vector chart
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <h2 className="font-display text-sm font-bold text-white">
+              {rightPanelTab === 'mix' ? 'Event mix' : 'F13 vector chart'}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-              Generated directly from live viewer counts via <span className="font-mono-tabular">POST /api/draw</span>.
-            </p>
+            <div className="inline-flex rounded-xl border border-white/10 bg-black/40 p-0.5">
+              <button
+                type="button"
+                onClick={() => setRightPanelTab('mix')}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  rightPanelTab === 'mix'
+                    ? 'bg-[#19E3C4] text-[#07090E]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Mix
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPanelTab('f13')}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  rightPanelTab === 'f13'
+                    ? 'bg-[#19E3C4] text-[#07090E]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                F13 SVG
+              </button>
+            </div>
           </div>
 
-          {chartError && (
-            <p role="alert" className="mt-3 text-xs font-medium text-red-600 dark:text-red-400">
-              {chartError}
-            </p>
-          )}
-
-          {chartSvg ? (
-            <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700">
-              <div ref={chartHostRef} data-testid="f13-chart-host" />
-            </div>
-          ) : (
-            <div className="mt-4 flex min-h-[200px] items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-5 text-center text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400">
-              Click &ldquo;Draw with F13&rdquo; once questions are logged to render an F13 Espresso SVG bar chart here.
-            </div>
-          )}
+          <div className="mt-4">
+            {rightPanelTab === 'mix' ? (
+              <EventMixDonut counts={combinedKindCounts} />
+            ) : (
+              <div>
+                {chartError && (
+                  <p role="alert" className="mb-2 text-xs font-medium text-[#FF4D5E]">
+                    {chartError}
+                  </p>
+                )}
+                {chartSvg ? (
+                  <div className="overflow-hidden rounded-xl border border-white/15 bg-white p-2">
+                    <div ref={chartHostRef} data-testid="f13-chart-host" />
+                  </div>
+                ) : (
+                  <div className="flex min-h-[160px] items-center justify-center rounded-xl border border-dashed border-white/15 bg-black/30 px-4 text-center text-xs text-slate-400">
+                    Click &ldquo;F13 Chart&rdquo; to generate a live vector bar chart.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </section>
       </div>
+
+      {/* ClickHouse Database Structure & Live Event Stream */}
+      <section aria-label="ClickHouse database structure" className="cohost-glass p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2">
+            <Database className="h-4 w-4 text-[#FFB020]" aria-hidden="true" />
+            <h2 className="font-display text-sm font-bold text-white">
+              ClickHouse · {overview?.tableName ?? 'cohost_events'}
+            </h2>
+            <span className="font-mono-tabular text-xs text-slate-400">
+              {overview?.engine ?? 'MergeTree'} · ORDER BY {overview?.orderBy ?? '(product_id, ts)'}
+            </span>
+          </div>
+
+          <div className="inline-flex rounded-xl border border-white/10 bg-black/40 p-0.5">
+            <button
+              type="button"
+              data-testid="clickhouse-schema-tab"
+              onClick={() => setDbTab('schema')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                dbTab === 'schema'
+                  ? 'bg-[#19E3C4] text-[#07090E]'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Table2 className="h-3 w-3" aria-hidden="true" />
+              <span>Schema ({overview?.columns.length ?? 9})</span>
+            </button>
+            <button
+              type="button"
+              data-testid="clickhouse-rows-tab"
+              onClick={() => setDbTab('rows')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                dbTab === 'rows'
+                  ? 'bg-[#19E3C4] text-[#07090E]'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Live Rows ({overview?.recentEvents.length ?? 0})
+            </button>
+          </div>
+        </div>
+
+        {dbTab === 'schema' ? (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/10 text-slate-400">
+                  <th className="py-2 pr-4 font-semibold">Column</th>
+                  <th className="py-2 pr-4 font-semibold">ClickHouse Type</th>
+                  <th className="py-2 font-semibold">Purpose</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {(overview?.columns ?? []).map((col) => (
+                  <tr key={col.name}>
+                    <td className="py-2 pr-4 font-mono-tabular font-semibold text-white">
+                      {col.name}
+                    </td>
+                    <td className="py-2 pr-4 font-mono-tabular text-[#19E3C4]">{col.type}</td>
+                    <td className="py-2 text-slate-400">{col.comment}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            {overview && overview.recentEvents.length > 0 ? (
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 text-slate-400">
+                    <th className="py-2 pr-3 font-semibold">Time</th>
+                    <th className="py-2 pr-3 font-semibold">Kind</th>
+                    <th className="py-2 pr-3 font-semibold">Product</th>
+                    <th className="py-2 pr-3 font-semibold">SVG Label</th>
+                    <th className="py-2 font-semibold">Lang</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {overview.recentEvents.map((ev, idx) => (
+                    <tr key={`${ev.ts}-${idx}`}>
+                      <td className="py-2 pr-3 font-mono-tabular text-slate-400">
+                        {new Date(ev.ts).toLocaleTimeString([], { hour12: false })}
+                      </td>
+                      <td className="py-2 pr-3 font-semibold text-white">{ev.kind}</td>
+                      <td className="py-2 pr-3 text-slate-300">
+                        {productNameById.get(ev.product_id) || ev.product_id}
+                      </td>
+                      <td className="py-2 pr-3 text-[#19E3C4]">{ev.label || '—'}</td>
+                      <td className="py-2 font-mono-tabular uppercase text-slate-400">
+                        {ev.language}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="py-6 text-center text-xs text-slate-400">
+                No rows in ClickHouse yet — select an SVG label or answer a question in Live.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

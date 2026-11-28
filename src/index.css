@@ -6,12 +6,25 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --cohost-teal: #19E3C4;
+    --cohost-amber: #FFB020;
+    --cohost-red: #FF4D5E;
+    --cohost-glass: rgba(12, 14, 20, 0.72);
+    --cohost-canvas: #07090E;
   }
 
   html {
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.5;
+    background-color: var(--cohost-canvas);
+    color: #F1F5F9;
+  }
+
+  body {
+    background-color: var(--cohost-canvas);
+    color: #F1F5F9;
+    overflow-x: hidden;
   }
 
   h1,
@@ -36,9 +49,30 @@
   select:focus-visible,
   textarea:focus-visible,
   a:focus-visible {
-    outline: 2px solid #2563eb;
+    outline: 2px solid #19E3C4;
     outline-offset: 2px;
   }
+}
+
+.cohost-glass {
+  background-color: rgba(12, 14, 20, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+}
+
+.cohost-glass-solid {
+  background-color: rgba(15, 18, 26, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+}
+
+.cohost-chat-fade {
+  mask-image: linear-gradient(to bottom, transparent 0%, black 22%, black 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 22%, black 100%);
 }
 
 @keyframes cohostRingPulse {
@@ -53,23 +87,34 @@
   }
 }
 
+@keyframes cohostStrokeIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .cohost-spotlight-ring {
-  animation: cohostRingPulse 1.2s ease-in-out infinite;
+  animation: cohostRingPulse 1.15s ease-in-out infinite;
+}
+
+.cohost-svg-part-enter {
+  animation: cohostStrokeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .cohost-svg-highlight {
-  fill: #dc2626 !important;
+  fill: #19E3C4 !important;
   font-weight: 700 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cohost-spotlight-ring {
-    animation: none;
-  }
-
-  *,
-  *::before,
-  *::after {
+  .cohost-host-motion *,
+  .cohost-host-motion *::before,
+  .cohost-host-motion *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }

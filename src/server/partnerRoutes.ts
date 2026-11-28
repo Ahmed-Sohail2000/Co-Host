@@ -24,14 +24,17 @@ import { APP_CONFIG } from '../config/appConfig';
 import { cleanText } from '../services/chatSecurity';
 import type { PartnerHealthItem, SupportedLang } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
+import { auditProjectWorkspace, scanFileContent } from './aikidoScanner';
 import {
   checkClickHouseHealth,
+  fetchClickHouseOverview,
   fetchClickHouseStats,
   insertClickHouseEvent,
 } from './clickhouseService';
 import { getGeminiClient } from './geminiClient';
 import { checkGradiumHealth, gradiumTTS } from './gradiumTts';
 import { checkTavilyHealth, searchTavilyServer } from './tavilyService';
+import { pollYouTubeLiveChat } from './youtubeChatService';
 
 /**
  * Run a harmless metadata check against the configured Gemini model to confirm
@@ -144,6 +147,61 @@ export function createPartnerRouter(): Router {
       error: result.reason || 'Gradium TTS not wired yet.',
       configured: result.configured,
     });
+  });
+
+  /**
+   * GET /api/partners/clickhouse-overview
+   * Live ClickHouse cohost_events table structure, kind counts, and recent rows.
+   */
+  router.get('/clickhouse-overview', async (_req: Request, res: Response) => {
+    logFunctionCall('GET /api/partners/clickhouse-overview');
+    const overview = await fetchClickHouseOverview();
+    res.json(overview);
+  });
+
+  /**
+   * GET /api/partners/security/audit
+   * Runs live Aikido-style static security checks across project source files.
+   */
+  router.get('/security/audit', (_req: Request, res: Response) => {
+    logFunctionCall('GET /api/partners/security/audit');
+    const report = auditProjectWorkspace(process.cwd());
+    res.json(report);
+  });
+
+  /**
+   * POST /api/partners/security/scan
+   * Scans an uploaded or pasted SVG/code file for XSS, secrets, and unsafe sinks.
+   */
+  router.post('/security/scan', (req: Request, res: Response) => {
+    const filename = cleanText(req.body?.filename, 140) || 'uploaded.svg';
+    const content = typeof req.body?.content === 'string' ? req.body.content : '';
+    logFunctionCall('POST /api/partners/security/scan', {
+      filename,
+      bytes: content.length,
+    });
+    if (!content.trim()) {
+      res.status(400).json({ error: 'File content is required to run security scan.' });
+      return;
+    }
+    const report = scanFileContent(filename, content);
+    res.json(report);
+  });
+
+  /**
+   * GET /api/partners/youtube-chat?videoId=...&liveChatId=...&pageToken=...
+   * Polls YouTube Live Chat API server-side behind `process.env.YOUTUBE_API_KEY`.
+   */
+  router.get('/youtube-chat', async (req: Request, res: Response) => {
+    const liveChatId = cleanText(req.query.liveChatId, 200);
+    const videoId = cleanText(req.query.videoId, 200);
+    const pageToken = cleanText(req.query.pageToken, 200);
+    logFunctionCall('GET /api/partners/youtube-chat', {
+      hasLiveChatId: Boolean(liveChatId),
+      hasVideoId: Boolean(videoId),
+    });
+    const out = await pollYouTubeLiveChat({ liveChatId, videoId, pageToken });
+    res.json(out);
   });
 
   return router;

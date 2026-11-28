@@ -47,7 +47,14 @@ import type {
   WebAnswerResult,
 } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
+import { runF13ToolAgent } from './f13ToolAgent';
+import { watchCameraFrameWithGemini } from './cameraWatchAgent';
+import { evaluateChatMessageWithGemini } from './chatEvaluateAgent';
 import { runGeminiGenerateContent } from './geminiClient';
+import {
+  explainSvgLabelWithContext,
+  extractProductFromVideoAndTranscript,
+} from './videoProductAgent';
 
 const VALID_INTENTS: readonly ChatIntent[] = ['question', 'buy', 'chatter', 'attack'];
 
@@ -453,6 +460,217 @@ export function createGeminiRouter(): Router {
       const parsed = parseJsonOrThrow<Partial<RecognitionResult>>(response.text);
       const validated = validateRecognitionResult(parsed, productNames);
       res.json(validated);
+    } catch (err) {
+      const { status, message } = formatError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  /**
+   * POST /api/gemini/tool-route
+   * Runs Gemini Function Calling with `f13_draw_diagram`, `highlight_product_part`,
+   * and `search_product_specs` tools so Gemini can autonomously trigger F13 drawings.
+   */
+  router.post('/tool-route', async (req: Request, res: Response) => {
+    try {
+      const productName = cleanText(req.body?.productName, 120);
+      const price = cleanText(req.body?.price, 40);
+      const question = cleanText(req.body?.question, APP_CONFIG.security.maxMessageLength);
+      const language = (cleanText(req.body?.language, 8) || 'en') as SupportedLang;
+      const facts: string[] = Array.isArray(req.body?.facts)
+        ? req.body.facts.map((f: unknown) => cleanText(f, 200)).filter(Boolean)
+        : [];
+      const scene: SceneForAI = {
+        labels: Array.isArray(req.body?.scene?.labels) ? req.body.scene.labels : [],
+      };
+
+      logFunctionCall('POST /api/gemini/tool-route', {
+        productName,
+        language,
+        questionLength: question.length,
+        sceneLabels: scene.labels.length,
+      });
+
+      if (!question || !productName) {
+        res.status(400).json({ error: 'productName and question are required.' });
+        return;
+      }
+
+      const result = await runF13ToolAgent({
+        productName,
+        price,
+        question,
+        language,
+        facts,
+        scene,
+      });
+
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  /**
+   * POST /api/gemini/extract-product
+   * Creates a structured product + Tavily search query + F13 SVG prompt from a
+   * live video frame and/or seller speech transcript.
+   */
+  router.post('/extract-product', async (req: Request, res: Response) => {
+    try {
+      const frameDataUrl = typeof req.body?.frameDataUrl === 'string' ? req.body.frameDataUrl : undefined;
+      const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript : undefined;
+      const language = (cleanText(req.body?.language, 8) || 'en') as SupportedLang;
+
+      logFunctionCall('POST /api/gemini/extract-product', {
+        hasFrame: Boolean(frameDataUrl),
+        transcriptLength: transcript?.length ?? 0,
+        language,
+      });
+
+      const extracted = await extractProductFromVideoAndTranscript({
+        frameDataUrl,
+        transcript,
+        language,
+      });
+      res.json(extracted);
+    } catch (err) {
+      const { status, message } = formatError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  /**
+   * POST /api/gemini/explain-label
+   * Generates a concise spoken explanation of a clicked SVG label for Gradium TTS.
+   */
+  router.post('/explain-label', async (req: Request, res: Response) => {
+    try {
+      const productName = cleanText(req.body?.productName, 80);
+      const price = cleanText(req.body?.price, 24);
+      const labelText = cleanText(req.body?.labelText, 120);
+      const language = (cleanText(req.body?.language, 8) || 'en') as SupportedLang;
+      const facts: string[] = Array.isArray(req.body?.facts)
+        ? req.body.facts.map((f: unknown) => cleanText(f, 200)).filter(Boolean)
+        : [];
+      const webResults: TavilySearchResult[] = Array.isArray(req.body?.webResults)
+        ? req.body.webResults
+        : [];
+
+      logFunctionCall('POST /api/gemini/explain-label', {
+        productName,
+        labelText,
+        language,
+      });
+
+      if (!productName || !labelText) {
+        res.status(400).json({ error: 'productName and labelText are required.' });
+        return;
+      }
+
+      const explained = await explainSvgLabelWithContext({
+        productName,
+        price,
+        labelText,
+        language,
+        facts,
+        webResults,
+      });
+      res.json(explained);
+    } catch (err) {
+      const { status, message } = formatError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  /**
+   * POST /api/gemini/chat-evaluate
+   * Single-pass live chat safety, question detection, part mapping & draft answer.
+   */
+  router.post('/chat-evaluate', async (req: Request, res: Response) => {
+    try {
+      const viewer = cleanText(req.body?.viewer, APP_CONFIG.security.maxViewerNameLength) || 'viewer';
+      const message = cleanText(req.body?.message, APP_CONFIG.security.maxMessageLength);
+      const language = (cleanText(req.body?.language, 8) || 'en') as SupportedLang;
+      const pinnedProduct = {
+        id: cleanText(req.body?.pinnedProduct?.id, 60) || 'bag',
+        name: cleanText(req.body?.pinnedProduct?.name, 100) || 'Product',
+        price: cleanText(req.body?.pinnedProduct?.price, 30) || '',
+        facts: Array.isArray(req.body?.pinnedProduct?.facts)
+          ? req.body.pinnedProduct.facts.map((f: unknown) => cleanText(f, 200)).filter(Boolean).slice(0, 20)
+          : [],
+      };
+      const catalog = Array.isArray(req.body?.catalog)
+        ? req.body.catalog.slice(0, 30).map((c: { id?: unknown; name?: unknown; price?: unknown }) => ({
+            id: cleanText(c?.id, 60),
+            name: cleanText(c?.name, 100),
+            price: cleanText(c?.price, 30),
+          }))
+        : [{ id: pinnedProduct.id, name: pinnedProduct.name, price: pinnedProduct.price }];
+      const scene: SceneForAI = {
+        labels: Array.isArray(req.body?.scene?.labels) ? req.body.scene.labels : [],
+      };
+
+      logFunctionCall('POST /api/gemini/chat-evaluate', {
+        viewer,
+        language,
+        pinnedProductId: pinnedProduct.id,
+        sceneLabels: scene.labels.length,
+      });
+
+      if (!message) {
+        res.status(400).json({ error: 'message is required.' });
+        return;
+      }
+
+      const result = await evaluateChatMessageWithGemini({
+        viewer,
+        message,
+        language,
+        pinnedProduct,
+        catalog,
+        scene,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  /**
+   * POST /api/gemini/camera-watch
+   * Watches a single 768x768 JPEG frame (<= 1 FPS) to identify held product & partInView.
+   */
+  router.post('/camera-watch', async (req: Request, res: Response) => {
+    try {
+      const frameDataUrl = typeof req.body?.frameDataUrl === 'string' ? req.body.frameDataUrl : '';
+      const products = Array.isArray(req.body?.products)
+        ? req.body.products
+            .slice(0, 30)
+            .map((p: { id?: unknown; name?: unknown; labels?: unknown }) => ({
+              id: cleanText(p?.id, 60),
+              name: cleanText(p?.name, 100),
+              labels: Array.isArray(p?.labels)
+                ? p.labels.map((l: unknown) => cleanText(l, 80)).filter(Boolean).slice(0, 20)
+                : [],
+            }))
+            .filter((p: { id: string; name: string }) => Boolean(p.id && p.name))
+        : [];
+
+      logFunctionCall('POST /api/gemini/camera-watch', {
+        hasFrame: Boolean(frameDataUrl),
+        productCount: products.length,
+      });
+
+      if (!frameDataUrl || products.length === 0) {
+        res.status(400).json({ error: 'frameDataUrl and products are required.' });
+        return;
+      }
+
+      const result = await watchCameraFrameWithGemini({ frameDataUrl, products });
+      res.json(result);
     } catch (err) {
       const { status, message } = formatError(err);
       res.status(status).json({ error: message });
