@@ -16,9 +16,18 @@ function showError(msg) {
   errTimer = setTimeout(() => { el.hidden = true; }, 4000);
 }
 
+const REMOTE_KEY = (() => {
+  const fromUrl = new URLSearchParams(location.search).get("k");
+  if (fromUrl) {
+    sessionStorage.setItem("cohost.remoteKey", fromUrl);
+    history.replaceState(null, "", location.pathname);
+  }
+  return sessionStorage.getItem("cohost.remoteKey") || "";
+})();
+
 async function req(url, body, method = "POST") {
   try {
-    const opts = { method, headers: { "Content-Type": "application/json" } };
+    const opts = { method, headers: { "Content-Type": "application/json", "x-cohost-key": REMOTE_KEY } };
     if (method !== "DELETE") opts.body = JSON.stringify(body ?? {});
     const res = await fetch(url, opts);
     const data = await res.json().catch(() => ({}));
@@ -68,8 +77,8 @@ function renderCardRows(containerEl, items, query) {
             <div class="card-row ${isLive ? "live" : ""}">
               ${thumb}
               <span class="tray-title">${escapeHtml(t.title)}</span>
-              <button class="mini-btn ${isLive ? "hide" : ""} r-toggle" data-id="${t.id}" ${ready ? "" : "disabled"}>${isLive ? "Hide" : ready ? "Show" : escapeHtml(t.status)}</button>
-              <button class="mini-btn del r-del" data-id="${t.id}" title="Delete">×</button>
+              <button class="mini-btn ${isLive ? "hide" : ""} r-toggle" data-id="${escapeHtml(t.id)}" ${ready ? "" : "disabled"}>${isLive ? "Hide" : ready ? "Show" : escapeHtml(t.status)}</button>
+              <button class="mini-btn del r-del" data-id="${escapeHtml(t.id)}" title="Delete">×</button>
             </div>`;
         })
         .join("")

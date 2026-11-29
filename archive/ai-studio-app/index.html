@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Co-Host Studio — AI Live-Shopping Co-Host for OBS</title>
+    <meta
+      name="description"
+      content="An AI co-host for live shopping in OBS: one precise F13 product drawing becomes a live selling tool. Points at parts viewers ask about, speaks sourced answers in the viewer's language, wipes the drawing into a real-life photo with labels locked on top, and charts top buyer questions."
+    />
+    <meta property="og:title" content="Co-Host Studio — AI Live-Shopping Co-Host for OBS" />
+    <meta
+      property="og:description"
+      content="Live-shopping AI co-host studio powered by F13 Espresso vector drawings & photo reveal, Gemini, Gradium voice, Tavily verification, ClickHouse analytics, OBS Browser Source, and Aikido security."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var raw = window.localStorage.getItem('cohost.settings.v2');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.theme === 'light') {
+              document.documentElement.classList.remove('dark');
+              document.documentElement.dataset.theme = 'light';
+              return;
+            }
+          }
+          document.documentElement.classList.add('dark');
+          document.documentElement.dataset.theme = 'dark';
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+          document.documentElement.dataset.theme = 'dark';
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F6F7F9] text-[#0F1218] antialiased transition-colors duration-200 dark:bg-[#0B0D12] dark:text-[#E8EAF0]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

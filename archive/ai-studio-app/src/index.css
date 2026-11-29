@@ -1,0 +1,374 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --cohost-teal: #14B8A6;
+    --cohost-teal-glow: rgba(20, 184, 166, 0.15);
+    --cohost-live: #EF4444;
+    --cohost-warm: #F5B544;
+
+    --cohost-bg: #F6F7F9;
+    --cohost-surface: #FFFFFF;
+    --cohost-raised: #FFFFFF;
+    --cohost-border: #E4E7EC;
+    --cohost-text: #0F1218;
+    --cohost-muted: #5B6474;
+  }
+
+  .dark {
+    --cohost-bg: #0B0D12;
+    --cohost-surface: #12151C;
+    --cohost-raised: #181C25;
+    --cohost-border: #232836;
+    --cohost-text: #E8EAF0;
+    --cohost-muted: #8A91A3;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    background-color: var(--cohost-bg);
+    color: var(--cohost-text);
+  }
+
+  body {
+    background-color: var(--cohost-bg);
+    color: var(--cohost-text);
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--cohost-teal);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--cohost-teal-glow);
+  }
+}
+
+/* Section title micro-typography (11px uppercase, 0.08em tracking, muted) */
+.cohost-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cohost-muted);
+}
+
+/* Core panel surfaces (14px radius, 1px hairline border, no heavy shadows) */
+.cohost-panel,
+.cohost-glass {
+  background-color: var(--cohost-surface);
+  border: 1px solid var(--cohost-border);
+  border-radius: 14px;
+  transition: background-color 250ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.cohost-glass-solid {
+  background-color: var(--cohost-raised);
+  border: 1px solid var(--cohost-border);
+  border-radius: 14px;
+}
+
+/* Frosted glass product zone over live webcam (70% surface + 12px blur) */
+.cohost-product-glass {
+  background-color: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 18, 24, 0.14);
+  border-radius: 14px;
+}
+
+.dark .cohost-product-glass,
+.cohost-product-glass-dark {
+  background-color: rgba(18, 21, 28, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+}
+
+/* Single soft teal glow reserved for focus and active/pinned product */
+.cohost-active-glow {
+  border-color: var(--cohost-teal) !important;
+  box-shadow: 0 0 0 4px var(--cohost-teal-glow);
+}
+
+.cohost-card-lift {
+  transition: transform 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.cohost-card-lift:hover {
+  transform: translateY(-1px);
+}
+
+/* Subtle animated gradient border (teal to transparent) ONLY on LIVE stage frame */
+@keyframes cohostLiveBorderShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.cohost-live-frame-ring {
+  padding: 1.5px;
+  border-radius: 15.5px;
+  background: linear-gradient(
+    130deg,
+    rgba(20, 184, 166, 0.75) 0%,
+    rgba(20, 184, 166, 0.12) 45%,
+    rgba(20, 184, 166, 0.0) 70%,
+    rgba(20, 184, 166, 0.55) 100%
+  );
+  background-size: 220% 220%;
+  animation: cohostLiveBorderShift 6s ease-in-out infinite;
+}
+
+/* Mono keycap chip inside tooltips & hotkey strip */
+.cohost-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 6px;
+  border: 1px solid var(--cohost-border);
+  background-color: var(--cohost-raised);
+  color: var(--cohost-muted);
+}
+
+/* 3D Perspective Stage & Exploded Vector Depth Planes */
+.cohost-3d-stage {
+  transform-style: preserve-3d;
+  transition: transform 250ms ease-out;
+}
+
+.cohost-3d-explode svg {
+  overflow: visible;
+  transform-style: preserve-3d;
+}
+
+.cohost-3d-explode svg rect,
+.cohost-3d-explode svg circle,
+.cohost-3d-explode svg ellipse {
+  transform: translateZ(10px);
+  transition: transform 250ms ease-out;
+}
+
+.cohost-3d-explode svg path,
+.cohost-3d-explode svg polygon {
+  transform: translateZ(22px);
+  transition: transform 250ms ease-out;
+}
+
+.cohost-3d-explode svg line,
+.cohost-3d-explode svg polyline,
+.cohost-3d-explode svg text {
+  transform: translateZ(36px);
+  transition: transform 250ms ease-out;
+}
+
+/* Progressive 1.2s stroke-dashoffset build + 60ms staggered label pop-in */
+@keyframes cohostSvgDrawStroke {
+  from {
+    stroke-dashoffset: 1200;
+    opacity: 0.12;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes cohostLabelPopIn {
+  from {
+    opacity: 0;
+    scale: 0.84;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.cohost-svg-animate-build path,
+.cohost-svg-animate-build line,
+.cohost-svg-animate-build polyline,
+.cohost-svg-animate-build polygon,
+.cohost-svg-animate-build rect,
+.cohost-svg-animate-build circle,
+.cohost-svg-animate-build ellipse {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 0;
+  animation: cohostSvgDrawStroke 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cohost-label-pop {
+  animation: cohostLabelPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Teal pointing ring pulse on matched part */
+@keyframes cohostRingPulse {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.24);
+    opacity: 1;
+  }
+}
+
+.cohost-spotlight-ring {
+  animation: cohostRingPulse 1.15s ease-in-out infinite;
+}
+
+/* Brief teal glow on matched chat message */
+@keyframes cohostChatMatchGlow {
+  0% {
+    box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.35);
+    border-color: #14B8A6;
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(20, 184, 166, 0);
+  }
+}
+
+.cohost-chat-match-glow {
+  animation: cohostChatMatchGlow 1.6s ease-out;
+}
+
+/* Gradium speech equalizer bars */
+@keyframes cohostWavePulse {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.cohost-wave-bar {
+  transform-origin: center;
+  animation: cohostWavePulse 0.72s ease-in-out infinite;
+}
+
+/* Shimmer for long-running F13 draw (up to 300s) */
+@keyframes cohostShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.cohost-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(20, 184, 166, 0.06) 25%,
+    rgba(20, 184, 166, 0.18) 50%,
+    rgba(20, 184, 166, 0.06) 75%
+  );
+  background-size: 200% 100%;
+  animation: cohostShimmer 1.6s linear infinite;
+}
+
+@keyframes cohostPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cohost-panel-enter {
+  animation: cohostPanelEnter 250ms ease-out both;
+}
+
+@keyframes cohostDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.cohost-drawer-enter {
+  animation: cohostDrawerSlideIn 250ms ease-out both;
+}
+
+.cohost-svg-move-mode text,
+.cohost-svg-move-mode g,
+.cohost-svg-move-mode path,
+.cohost-svg-move-mode rect,
+.cohost-svg-move-mode circle,
+.cohost-svg-move-mode ellipse,
+.cohost-svg-move-mode polygon {
+  cursor: grab;
+}
+
+.cohost-svg-dragging {
+  cursor: grabbing !important;
+  filter: drop-shadow(0 0 8px rgba(20, 184, 166, 0.85)) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
