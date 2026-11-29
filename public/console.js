@@ -52,6 +52,11 @@ window.switchView = function switchView(viewName) {
   }
 };
 
+// Buttons that jump to a view (replaces inline onclick, which the CSP blocks)
+document.querySelectorAll("[data-goto]").forEach((el) => {
+  el.addEventListener("click", () => window.switchView(el.dataset.goto));
+});
+
 document.querySelectorAll(".nav-btn").forEach((btn) => {
   btn.onclick = () => window.switchView(btn.dataset.view);
 });

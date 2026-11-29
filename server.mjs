@@ -1,4 +1,5 @@
 import express from "express";
+import helmet from "helmet";
 import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -35,6 +36,27 @@ const PORT = Number(process.env.PORT || 3013);
 const PUBLIC_DIR = path.join(getRootDir(), "public");
 const SAMPLES_DIR = path.join(getRootDir(), "samples");
 
+app.disable("x-powered-by");
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        "default-src": ["'self'"],
+        "script-src": ["'self'"],
+        "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
+        "img-src": ["'self'", "data:", "blob:", "https://api.qrserver.com"],
+        "media-src": ["'self'", "blob:"],
+        "connect-src": ["'self'"],
+        "object-src": ["'none'"],
+        "frame-ancestors": ["'self'"],
+        "upgrade-insecure-requests": null, // the phone remote runs over plain http on the LAN
+      },
+    },
+    strictTransportSecurity: false, // local http server; a tunnel provides its own TLS
+  })
+);
 app.use(express.json({ limit: "12mb" }));
 app.use((req, res, next) => {
   if (req.path === "/" || req.path === "/overlay" || req.path === "/remote" || /\.(html|css|js)$/i.test(req.path)) {
@@ -44,6 +66,8 @@ app.use((req, res, next) => {
 });
 app.use(express.static(PUBLIC_DIR, { etag: false, lastModified: false }));
 app.use("/samples", express.static(SAMPLES_DIR));
+// DOMPurify for the browser, served from node_modules (no bundler)
+app.use("/vendor/dompurify", express.static(path.join(getRootDir(), "node_modules", "dompurify", "dist")));
 
 // Favicon (eliminates 404 console noise)
 app.get("/favicon.ico", (_req, res) => {
