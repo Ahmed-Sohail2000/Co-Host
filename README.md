@@ -19,7 +19,7 @@ Nobody draws these cards by hand. An agent researches each lot, writes the facts
   </tr>
   <tr>
     <td>Import the lots, research and draw each one, then approve the card. Nothing goes on air without the seller's tap.</td>
-    <td>The approved card on the OBS overlay. Press <code>1</code>–<code>4</code> and the view zooms 3× onto a fact's label and stays sharp. Details in <a href="#the-live-show">The live show</a>.</td>
+    <td>The approved card on the OBS overlay. Press <code>1</code>–<code>4</code> and the view zooms 3× onto a fact's label and stays sharp. Details in <a href="#a-tour-of-the-app">A tour of the app</a>.</td>
   </tr>
 </table>
 
@@ -28,7 +28,7 @@ Nobody draws these cards by hand. An agent researches each lot, writes the facts
 1. [How the co-host agent works](#how-the-co-host-agent-works)
 2. [One lot, start to finish](#one-lot-start-to-finish)
 3. [One live cue, start to finish](#one-live-cue-start-to-finish)
-4. [The live show](#the-live-show)
+4. [A tour of the app](#a-tour-of-the-app): Home, Products & cards, Overlay library, Live, phone remote, OBS, partners
 5. [Security and grounding](#security-and-grounding)
 6. [What we used](#what-we-used)
 7. [Project layout](#project-layout)
@@ -146,22 +146,144 @@ Nothing in the library matched, so **Gemini** wrote a new request: *"Funko Pop! 
   </tr>
 </table>
 
-## The live show
+## A tour of the app
 
-The overlay is an OBS Browser Source at 1920×1080. It's a live page, not a video, so every change from the console or the phone shows on stream at once.
+All screenshots below come from the app running locally on the prebuilt demo data with no API keys set. The console has four pages in the left sidebar: **Home**, **Products & cards**, **Overlay library** and **Live**. The sidebar also shows a status dot for each partner, the OBS overlay URL and the QR code for the phone remote.
 
-| Key | Action |
+### Home
+
+![Home page: the "What should Co-host draw?" box with Voice Cue and Ask, stats, demo quick start and ClickHouse analytics](docs/screenshots/08-home.png)
+
+- **What should Co-host draw?** Type any request, such as "map of the German mints" or "compare 2K vs 1080p", and press **Ask Co-host**. Gemini first checks the overlay library for a card that already answers it, which is instant. If none fits, Gemini writes an F13 request with the right wording ("labelled diagram of…", "map of… with X marked", "bar chart of…") and F13 draws it in the background. The result lands in the Live page's ready tray. It never goes on stream by itself.
+- **Voice Cue.** Hold the yellow button and speak. The audio streams to **Gradium** realtime speech-to-text, which gets the show's product names as keywords so names like "Glurak" are recognised. The transcript then runs through the same library-first route as a typed request.
+- **Stats.** Cards approved out of all products, the number of overlays in the library, and the average F13 draw time.
+- **Quick start.** **Load 5 Demo Products** imports a Whatnot-style show with a Pokémon card, a football jersey, an ice-cream maker, Crocs and a doorbell camera.
+- **Live show analytics.** Every cue, highlight, question and snap is logged to **ClickHouse**. Without a ClickHouse URL the events stay in a local buffer, as in this screenshot.
+- **Connections.** The sidebar dots turn green when a partner is set up in `.env`. Red means a required key (F13, Gemini, Tavily) is missing, and grey means an optional partner (Gradium, ClickHouse) isn't set. These screenshots were taken with no keys.
+
+### Products & cards
+
+![Products & cards: the show's products on the left; facts with sources, condition chips and the approved F13 vector card on the right](docs/screenshots/09-products-cards.png)
+
+This is where each lot is prepared before the show.
+
+1. **Import.** Click **+ Import CSV / List** and paste a Whatnot CSV export or one product per line. Each product gets a status: *to review* or *approved*.
+2. **Research & Draw.** Pick a product and click **Research & Draw Card**. The button says **Re-research & Draw** once a card exists.
+   - **Tavily** searches the web for the product.
+   - **Gemini** turns the results into up to four notable facts. Each fact keeps its source link, shown under the fact.
+   - Gemini writes the F13 request, and **F13 Espresso** draws one clean vector SVG with real `<text>` labels. It's called with `labels: true`, the label language you pick (**EN/DE labels**), and `photo: true`, which returns a photo in the same frame for the photo wipe on stream.
+   - If the same product is already in the library, the card is reused and nothing is redrawn.
+3. **Facts to labels.** Gemini matches each fact to one label that F13 actually drew, for example fact 1 "CGC Pristine 10 Gold Label" → `grade label`. The dropdown under each fact lets you change it, and **Test** zooms the overlay onto that label right away. Gemini can only pick from the extracted labels. If none fits, the fact gets "No label highlight" instead of a made-up one.
+4. **Condition.** Chips set the state (New, Refurbished, Used), the grade, the packaging and the flaws. They appear as pills on stream.
+5. **Edit and redraw.** The **F13 request** box under the card is editable. **Redraw SVG Only** keeps the researched facts and only calls F13 again with your edited wording, which is useful when you want a different angle or fewer labels.
+6. **Approve.** **Approve Card** saves it to the overlay library. Only approved cards can go on air.
+7. **Attach Product Photo** (optional) gives the agent a photo of the real item. Cards built from a photo carry an **Illustration** badge so buyers don't mistake the drawing for the item.
+
+### Overlay library
+
+![Overlay library: every saved vector card across all shows, with Show on Air buttons](docs/screenshots/10-overlay-library.png)
+
+Every saved card from every show and every live request is here: drawings, maps (German euro mints) and charts (2 € mintage by mint mark, silver price trend, how a coin is minted). Each tile shows its kind, where it came from (*library* or *live*) and how many labels F13 drew.
+
+- **Search** filters by title.
+- **Show on Air** sends the card to the OBS overlay at once. Live requests use this library first, which is why a repeat question is instant.
+- **×** removes a card from the library. **Hide Overlay** clears the stream.
+
+### Live
+
+![Live page: run of show, the 9:16 OBS monitor with the card and condition pills, effect controls, and the Ask Co-host panel with the ready tray](docs/screenshots/11-live.png)
+
+The Live page is what the seller keeps open during the show. It has three columns.
+
+**Run of show (left).** The show's products in order. Click one to make it active, or switch shows with the dropdown at the top.
+
+**Live in OBS now (middle).** The monitor mirrors the OBS Browser Source in real time, with an **ON AIR** banner when something is showing.
+
+- **Move and resize.** Drag the card inside the monitor to move it, and drag any yellow corner handle to resize it from 35 % to 340 %. OBS follows as you drag.
+- **🧲 Assemble.** The card builds itself on stream: every F13 vector part flies in one after another until the drawing is complete.
+- **🎨↔📷 slider.** Wipes between F13's photo and the vector drawing with a split line, while the labels stay sharp on top. Drag it by hand, or press **✨ Wipe** to animate the reveal. It needs a card drawn with `photo: true`. Older cards need one **Redraw SVG Only** first. Whenever the photo is visible, the overlay adds an **Illustration** badge.
+- **Sticker.** Floats the drawing straight over the camera with no white box behind it.
+- **3× Zoom.** When a label is highlighted, the overlay zooms 3× onto it. Because the card is a vector, it stays sharp.
+- **Condition pills.** The state, grade, packaging and flaw chips under the effect bar update the pills next to the card on stream (yellow state, violet grade, white box, green check, red flaw). Flaw buttons under the monitor put a red marker on a part of the drawing.
+- **Fact buttons.** Under the monitor, **Space Show Card** and one button per fact with its label, matching the hotkeys.
+
+**Hotkeys.** They work whenever the Live page is open and you aren't typing in a field. They sit on the left of a German QWERTZ keyboard so one hand can stay on the product.
+
+| Key | What it does |
 |---|---|
-| `Space` | Show or hide the active card on stream |
-| `1`–`4` | Zoom onto fact 1–4, with its caption |
-| `←` / `→` | Previous or next lot |
-| `Esc` | Hide the overlay |
+| `Space` | Show the active product's approved card, or hide it if it's already showing |
+| `1`–`4` | Zoom onto the label linked to fact 1–4 and show the fact as a caption. If a library card or live request is on air, `1`–`4` cycle through its own labels instead. Press the same key again to zoom back out |
+| `←` / `→` | Previous or next product in the run of show |
+| `Esc` | Hide the overlay at once |
 
-**On the card.** The card can build itself on stream part by part (the *Iron Man* assemble). A slider wipes between the F13 photo and the vector drawing, with the labels locked on top. Red spots mark flaws, pills show the condition, and `SOLD!` and `AUTHENTIC` stamps drop on top. The layout can be top-right, top-left, bottom-left, a floating sticker, or 9:16 vertical.
+**Ask Co-host (right).** Type a request and press **Ask**, hold **🎙️ Voice** to say it through Gradium, or press **📸 Snap** to upload a photo of a product. A snap is named by Gemini, Tavily looks for a clean reference photo, and F13 draws a labelled card from it. Each request appears in the **Recent** tray as *queued → drawing → ready* (or *failed*), with its draw time. Nothing goes on air until you press **Show on Air**. **Saved Library** shows the same cards as the Overlay library page.
 
-**From the phone.** Scan the QR code in the console sidebar. The remote has Show, Ask and Library tabs: hold **Voice** for a cue, **Snap** the product to draw it, or tap to zoom and mark flaws. Cards built from a photo carry an **Illustration** badge.
+<table>
+  <tr>
+    <th width="50%">On air, with condition pills</th>
+    <th width="50%">Fact 1 pressed: 3× zoom onto <code>grade label</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/12-overlay-on-air.png" alt="The Charizard slab card on the overlay with state, grade, box, check and flaw pills"></td>
+    <td><img src="docs/screenshots/13-overlay-zoom-grade-label.png" alt="The overlay zoomed 3x onto the highlighted grade label"></td>
+  </tr>
+  <tr>
+    <th>Photo ↔ vector wipe at 50 %</th>
+    <th>Assemble, mid-animation</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/14-overlay-photo-wipe.png" alt="Split-screen wipe: F13 photo on the left, the vector drawing on the right, labels on top"></td>
+    <td><img src="docs/screenshots/15-overlay-assemble.png" alt="Vector parts flying in to assemble the card"></td>
+  </tr>
+</table>
 
-<img src="docs/screenshots/05-phone-remote.png" width="260" alt="The phone remote with the Show, Ask and Library tabs">
+### Phone remote
+
+<img src="docs/screenshots/16-phone-remote.png" width="280" align="right" alt="The phone remote: active product, condition pills, fact buttons 1-4, Show Product, Hide OBS, Prev and Next">
+
+Scan the QR code in the console sidebar with a phone on the same Wi-Fi. The link carries a per-session key, and the phone can't send commands without it.
+
+- **Show** tab: the active product with its condition pills, the four fact buttons (the same as keys `1`–`4`), **Show Product**, **Hide OBS**, **Prev** and **Next**. **3× ON** and **ON AIR** at the top show the current state. *Spec, Flaws & Red Spot Marker* opens the condition and flaw controls.
+- **Ask Co-host** tab: hold **Voice** to speak a cue, or **Snap** with the phone camera to draw what you're holding.
+- **Library** tab: put any saved card on air.
+
+The phone is the easiest way to run the show while your hands are on the product. iPhones only allow the microphone over HTTPS, so for voice on an iPhone paste an HTTPS tunnel URL into the box under the QR code.
+
+<br clear="right">
+
+### Streaming with OBS
+
+Co-host doesn't touch the video. OBS mixes your camera with the overlay page.
+
+1. In OBS, add your camera as a **Video Capture Device**. That can be a laptop or desktop webcam, a USB camera, or a phone used as a webcam (for example through the OBS virtual camera or a phone camera app).
+2. Add a **Browser** source on top with the URL from **Copy OBS URL** (`http://localhost:3013/overlay`) at your canvas size, for example 1080×1920 for vertical live-shopping apps or 1920×1080 for landscape. The page is transparent, so only the card shows over the camera.
+3. Stream from OBS to Whatnot, TikTok Shop or YouTube Live as usual.
+
+From then on the console hotkeys, the phone remote and the voice cue all control what OBS shows, live, over Server-Sent Events. **Preview OBS Overlay** opens the same page in a browser tab for a quick check.
+
+### How the partners connect
+
+```text
+            ┌──────── before the show ────────┐        ┌──────────── during the show ────────────┐
+CSV / list → Tavily (sources) → Gemini (facts, F13 request) → F13 Espresso (labelled SVG + photo)
+                                                   │                                    │
+                                     Gemini maps facts → labels             seller approves → library
+                                                                                        │
+  voice → Gradium STT ─┐                                                                ▼
+  typed request ───────┼→ Gemini: library hit? ── yes → ready tray → Show on Air → OBS overlay (SSE)
+  phone snap ──────────┘                       └─ no → F13 draws in background ┘
+                                                                                        │
+                                            every cue, highlight, ask and snap → ClickHouse
+```
+
+| Partner | Where it's used in the app |
+|---|---|
+| **F13 Espresso** | Draws every card on Products & cards (Research & Draw, Redraw SVG Only), every live request from Ask, Voice and Snap, and the matching photo for the wipe. Always called from the server as a background job |
+| **Google Gemini** | Writes the facts from Tavily's sources, writes the F13 request, maps each fact to a real label, decides whether a live request is already in the library, and names snapped products |
+| **Tavily** | Finds the web sources behind every fact, and a clean reference photo for snaps |
+| **Gradium** | Realtime speech-to-text for **Voice Cue** on Home, **Voice** on Live, and the phone remote |
+| **ClickHouse** | Logs cues, highlights, questions and snaps. The analytics panel on Home reads them back |
+| **Aikido** | Scanned the repository. See [Security and grounding](#security-and-grounding) |
 
 ## Security and grounding
 
