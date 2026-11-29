@@ -1,0 +1,94 @@
+{
+  "id": "show_45c33a85",
+  "name": "German Coins Live Show",
+  "createdAt": 1795893583505,
+  "lots": [
+    {
+      "id": "lot_2cf517a5",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "description": "Commemorative bi-metallic 2 Euro coin struck in Hamburg",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark J",
+      "raw": {
+        "Title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+        "Description": "Commemorative bi-metallic 2 Euro coin struck in Hamburg",
+        "Condition": "UNC",
+        "Notes": "Mint mark J"
+      }
+    }
+  ],
+  "factsByLot": {
+    "lot_2cf517a5": [
+      {
+        "key": "M",
+        "title": "Mint Mark J = Hamburg",
+        "why": "The 'J' mint mark identifies this coin as being struck at the Hamburg Mint, a facility known for its attention to fine design details.",
+        "sources": [
+          {
+            "title": "2 Euro Coin Value Guide: Rare Errors, Hidden Details & Collector Discoveries You Should Check Today",
+            "url": "https://www.youtube.com/watch?v=OCNdokcYZgw"
+          }
+        ]
+      },
+      {
+        "key": "D",
+        "title": "Elbphilharmonie Landmark",
+        "why": "The coin depicts the iconic Elbphilharmonie concert hall, a world-famous architectural landmark located in Hamburg's HafenCity district.",
+        "sources": [
+          {
+            "title": "The Westin Hamburg Elbphilharmonie",
+            "url": "https://www.mapquest.com/de/hamburg/the-westin-hamburg-elbphilharmonie-374401542"
+          }
+        ]
+      },
+      {
+        "key": "Y",
+        "title": "2023 Commemorative Issue",
+        "why": "Released in 2023, this coin is part of the German series honoring its federal states, specifically celebrating the city-state of Hamburg.",
+        "sources": []
+      },
+      {
+        "key": "S",
+        "title": "Bi-metallic UNC Quality",
+        "why": "This bi-metallic coin is in Uncirculated (UNC) condition, ensuring the architectural details remain sharp and free from wear.",
+        "sources": []
+      }
+    ]
+  },
+  "cards": {
+    "card_bbac4d76": {
+      "id": "card_bbac4d76",
+      "lotId": "lot_2cf517a5",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "kind": "drawing",
+      "request": "A clean vector drawing of the front view of a 2023 German 2 Euro commemorative coin, featuring the Elbphilharmonie concert hall, the year 2023, and the mint mark 'J'.",
+      "labelsRequested": true,
+      "language": "en",
+      "photoRequested": false,
+      "usedInputImage": false,
+      "svgPath": "/cards/card_bbac4d76.svg",
+      "photoPath": null,
+      "labels": [
+        "rim",
+        "building facade",
+        "inner background",
+        "lower field",
+        "star",
+        "surrounding building",
+        "building base"
+      ],
+      "factLabelMap": {
+        "D": "building facade"
+      },
+      "status": "ready",
+      "approved": true,
+      "drawMs": 14304,
+      "error": null
+    }
+  },
+  "cardByLot": {
+    "lot_2cf517a5": "card_bbac4d76"
+  }
+}

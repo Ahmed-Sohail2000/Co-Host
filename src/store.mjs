@@ -4,7 +4,9 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { getRootDir } from "./env.mjs";
 
-const DATA_DIR = path.join(getRootDir(), "data");
+const DATA_DIR = process.env.COHOST_DATA_DIR
+  ? path.resolve(process.env.COHOST_DATA_DIR)
+  : path.join(getRootDir(), "data");
 const SHOWS_DIR = path.join(DATA_DIR, "shows");
 const CARDS_DIR = path.join(DATA_DIR, "cards");
 const LIBRARY_FILE = path.join(DATA_DIR, "library.json");

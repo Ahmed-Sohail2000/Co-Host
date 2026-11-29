@@ -1,0 +1,335 @@
+{
+  "id": "show_7b3fef9c",
+  "name": "German Coins Live Show",
+  "createdAt": 1795903815182,
+  "lots": [
+    {
+      "id": "lot_fd86a80f",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "description": "Commemorative bi-metallic 2 Euro coin from the Bundesländer II series",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark J (Hamburg)",
+      "raw": {
+        "Title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+        "Description": "Commemorative bi-metallic 2 Euro coin from the Bundesländer II series",
+        "Condition": "UNC",
+        "Notes": "Mint mark J (Hamburg)"
+      },
+      "spec": {
+        "state": "",
+        "grade": "",
+        "packaging": "",
+        "flaws": [],
+        "flawNote": ""
+      }
+    },
+    {
+      "id": "lot_f652ce91",
+      "title": "2007 Germany 2 Euro Treaty of Rome A",
+      "description": "50th Anniversary Treaty of Rome commemorative 2 Euro coin",
+      "category": "Coins",
+      "condition": "XF",
+      "priceFormat": "",
+      "notes": "Mint mark A (Berlin)",
+      "raw": {
+        "Title": "2007 Germany 2 Euro Treaty of Rome A",
+        "Description": "50th Anniversary Treaty of Rome commemorative 2 Euro coin",
+        "Condition": "XF",
+        "Notes": "Mint mark A (Berlin)"
+      },
+      "spec": {
+        "state": "New",
+        "grade": "",
+        "packaging": "No Box",
+        "flaws": [
+          "Light Scratches"
+        ],
+        "flawNote": ""
+      }
+    },
+    {
+      "id": "lot_92f78863",
+      "title": "1972 Germany 10 Deutsche Mark Munich Olympics D",
+      "description": "625 sterling silver commemorative coin for the 1972 Olympic Games",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark D (Munich) 62.5% silver",
+      "raw": {
+        "Title": "1972 Germany 10 Deutsche Mark Munich Olympics D",
+        "Description": "625 sterling silver commemorative coin for the 1972 Olympic Games",
+        "Condition": "UNC",
+        "Notes": "Mint mark D (Munich) 62.5% silver"
+      },
+      "imageDataUri": null,
+      "photoWarning": null
+    },
+    {
+      "id": "lot_b840b3bf",
+      "title": "2024 Germany 2 Euro Mecklenburg-Vorpommern Königsstuhl F",
+      "description": "Chalk cliffs of Rügen commemorative 2 Euro coin",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark F (Stuttgart)",
+      "raw": {
+        "Title": "2024 Germany 2 Euro Mecklenburg-Vorpommern Königsstuhl F",
+        "Description": "Chalk cliffs of Rügen commemorative 2 Euro coin",
+        "Condition": "UNC",
+        "Notes": "Mint mark F (Stuttgart)"
+      }
+    },
+    {
+      "id": "lot_4a12e094",
+      "title": "1990 Germany 5 Deutsche Mark Silver Commemorative G",
+      "description": "German unification era coin struck in Karlsruhe",
+      "category": "Coins",
+      "condition": "AU",
+      "priceFormat": "",
+      "notes": "Mint mark G (Karlsruhe)",
+      "raw": {
+        "Title": "1990 Germany 5 Deutsche Mark Silver Commemorative G",
+        "Description": "German unification era coin struck in Karlsruhe",
+        "Condition": "AU",
+        "Notes": "Mint mark G (Karlsruhe)"
+      }
+    }
+  ],
+  "factsByLot": {
+    "lot_fd86a80f": [
+      {
+        "key": "1",
+        "title": "Bundesländer II Series",
+        "why": "This coin is part of the prestigious Bundesländer II series, which celebrates the diverse federal states of Germany.",
+        "sources": []
+      },
+      {
+        "key": "2",
+        "title": "Iconic Hamburg Landmark",
+        "why": "The design features the Elbphilharmonie, a world-famous concert hall located in Hamburg's HafenCity district.",
+        "sources": [
+          {
+            "title": "The Westin Hamburg Elbphilharmonie",
+            "url": "https://www.mapquest.com/de/hamburg/the-westin-hamburg-elbphilharmonie-374401542"
+          }
+        ]
+      },
+      {
+        "key": "3",
+        "title": "Hamburg Mint Mark 'J'",
+        "why": "The 'J' mint mark identifies this specific coin as being struck at the Hamburg Mint, one of Germany's five official mints.",
+        "sources": [
+          {
+            "title": "Germany – 2 Euro, Hamburg, Elbphilharmonie, 2023 (A,D,F,G,J)",
+            "url": "https://www.electacollections.com/en/product/3262702/2-EURO-SHOP-2-Euro-coins-Coin-card/Germany--2-Euro-Hamburg-Elbphilharmonie-2023-A-D-F-G-J"
+          }
+        ]
+      },
+      {
+        "key": "4",
+        "title": "Uncirculated Condition",
+        "why": "This coin is in UNC (Uncirculated) condition, meaning it has not been used in general commerce and retains its original luster.",
+        "sources": []
+      }
+    ],
+    "lot_92f78863": [
+      {
+        "key": "1",
+        "title": "62.5% Fine Silver Composition",
+        "why": "This commemorative 10 Mark coin is struck in .625 fine silver and weighs 15.5 grams.",
+        "sources": [
+          {
+            "title": "Germany 10 Deutsche Mark 1972 D Olympics Value, Year, Mint Mark & Details | Numis Coins",
+            "url": "https://numiscoins.app/coins/germany/10-deutsche-mark-1972-d-olympics"
+          },
+          {
+            "title": "10 Deutsche Mark (Olympic Games in Munich, legend \"IN MÜNCHEN\") - Federal Republic of Germany – Numista",
+            "url": "https://en.numista.com/7753"
+          }
+        ]
+      },
+      {
+        "key": "2",
+        "title": "Olympic Motto Edge Inscription",
+        "why": "The coin features a smooth edge inscribed with the Olympic motto 'Citius Altius Fortius,' meaning Faster, Higher, Stronger.",
+        "sources": [
+          {
+            "title": "1972 Germany 10 Deutsche Mark Coin - Munich Olympics • Values, Information, Mintage, History, & More",
+            "url": "https://www.youtube.com/watch?v=cEH9fDrRFDc"
+          }
+        ]
+      },
+      {
+        "key": "3",
+        "title": "Munich Mint 'D' Mark",
+        "why": "The 'D' mint mark signifies this coin was produced in Munich, the host city of the 1972 Summer Olympic Games.",
+        "sources": [
+          {
+            "title": "Germany 10 Deutsche Mark 1972 D Olympics Value, Year, Mint Mark & Details | Numis Coins",
+            "url": "https://numiscoins.app/coins/germany/10-deutsche-mark-1972-d-olympics"
+          },
+          {
+            "title": "10 Deutsche Mark (Olympic Games in Munich, legend \"IN MÜNCHEN\") - Federal Republic of Germany – Numista",
+            "url": "https://en.numista.com/7753"
+          }
+        ]
+      },
+      {
+        "key": "4",
+        "title": "Uncirculated (UNC) Condition",
+        "why": "This specimen is preserved in Uncirculated condition, maintaining its original mint luster from 1972.",
+        "sources": []
+      }
+    ],
+    "lot_f652ce91": [
+      {
+        "key": "1",
+        "title": "Michelangelo-Inspired Design",
+        "why": "The coin features a design based on Michelangelo's paving of the Piazza del Campidoglio in Rome, where the treaty was signed in 1957.",
+        "sources": [
+          {
+            "title": "2 Euro 2007 Commemorative Coins – Values, Catalogue & Rare Issues",
+            "url": "https://en.moneterare.net/euro-coins/2-euro-commemoratives/2-euro-2007"
+          },
+          {
+            "title": "€2 commemorative coins - 2007",
+            "url": "https://www.ecb.europa.eu/euro/coins/comm/html/comm_2007.en.html"
+          }
+        ]
+      },
+      {
+        "key": "2",
+        "title": "50th Anniversary Commemorative",
+        "why": "This special issue celebrates the 50th anniversary of the Treaty of Rome, which established the European Economic Community.",
+        "sources": [
+          {
+            "title": "2 Euro 2007 Commemorative Coins – Values, Catalogue & Rare Issues",
+            "url": "https://en.moneterare.net/euro-coins/2-euro-commemoratives/2-euro-2007"
+          },
+          {
+            "title": "€2 commemorative coins - 2007",
+            "url": "https://www.ecb.europa.eu/euro/coins/comm/html/comm_2007.en.html"
+          }
+        ]
+      },
+      {
+        "key": "3",
+        "title": "Berlin Mint 'A' Mark",
+        "why": "This specific coin bears the 'A' mint mark, identifying it as a product of the historic Berlin Mint.",
+        "sources": []
+      },
+      {
+        "key": "4",
+        "title": "Unified European Issue",
+        "why": "In 2007, this was the first time all Eurozone countries released a coin with an identical design to mark a shared historical milestone.",
+        "sources": [
+          {
+            "title": "2 Euro 2007 Commemorative Coins – Values, Catalogue & Rare Issues",
+            "url": "https://en.moneterare.net/euro-coins/2-euro-commemoratives/2-euro-2007"
+          },
+          {
+            "title": "€2 commemorative coins - 2007",
+            "url": "https://www.ecb.europa.eu/euro/coins/comm/html/comm_2007.en.html"
+          }
+        ]
+      }
+    ]
+  },
+  "cards": {
+    "card_75707d6a": {
+      "id": "card_75707d6a",
+      "lotId": "lot_fd86a80f",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "kind": "drawing",
+      "request": "A detailed vector drawing of the 2023 German 2 Euro commemorative coin showing the Elbphilharmonie concert hall in Hamburg on the inner disc, featuring the 'J' mint mark and the bi-metallic gold and silver composition.",
+      "labelsRequested": true,
+      "language": "en",
+      "photoRequested": false,
+      "usedInputImage": false,
+      "svgPath": "/cards/card_75707d6a.svg",
+      "photoPath": null,
+      "labels": [
+        "star",
+        "rim",
+        "glass facade",
+        "podium facade",
+        "waterfront",
+        "adjacent building",
+        "window",
+        "cornice"
+      ],
+      "factLabelMap": {
+        "1": "star",
+        "2": "glass facade"
+      },
+      "status": "ready",
+      "approved": true,
+      "drawMs": 16821,
+      "error": null
+    },
+    "card_801df9cf": {
+      "id": "card_801df9cf",
+      "lotId": "lot_92f78863",
+      "title": "1972 Germany 10 Deutsche Mark Munich Olympics D",
+      "kind": "drawing",
+      "request": "A detailed drawing of the 1972 Germany 10 Deutsche Mark Munich Olympics coin, highlighting the 'D' mint mark, the 'Citius Altius Fortius' edge inscription, and its silver composition.",
+      "labelsRequested": true,
+      "language": "en",
+      "photoRequested": false,
+      "usedInputImage": false,
+      "svgPath": "/cards/card_801df9cf.svg?v=1795912458955",
+      "photoPath": null,
+      "labels": [
+        "coin field",
+        "coin rim",
+        "zero numeral",
+        "one numeral"
+      ],
+      "factLabelMap": {},
+      "status": "ready",
+      "approved": true,
+      "drawMs": 44697,
+      "error": null
+    },
+    "card_fbab08d6": {
+      "id": "card_fbab08d6",
+      "lotId": "lot_f652ce91",
+      "title": "2007 Germany 2 Euro Treaty of Rome A",
+      "kind": "drawing",
+      "request": "A detailed vector drawing of the 2007 German 2 Euro Treaty of Rome commemorative coin, featuring the Michelangelo-inspired paving design of the Piazza del Campidoglio, the 'A' mint mark, and the 12 stars on the outer ring.",
+      "labelsRequested": true,
+      "language": "en",
+      "photoRequested": false,
+      "usedInputImage": false,
+      "svgPath": "/cards/card_fbab08d6.svg?v=1795912333668",
+      "photoPath": null,
+      "labels": [
+        "mint mark A",
+        "number 2",
+        "outer ring",
+        "paving stone",
+        "building",
+        "outer star",
+        "year",
+        "flag",
+        "flagpole"
+      ],
+      "factLabelMap": {
+        "1": "paving stone",
+        "3": "mint mark A",
+        "4": "year"
+      },
+      "status": "ready",
+      "approved": true,
+      "drawMs": 63139,
+      "error": null
+    }
+  },
+  "cardByLot": {
+    "lot_fd86a80f": "card_75707d6a",
+    "lot_92f78863": "card_801df9cf",
+    "lot_f652ce91": "card_fbab08d6"
+  }
+}

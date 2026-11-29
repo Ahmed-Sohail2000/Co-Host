@@ -1,0 +1,73 @@
+{
+  "id": "show_06b6f028",
+  "name": "Smoke Test Show",
+  "createdAt": 1795893281520,
+  "lots": [
+    {
+      "id": "lot_67ead0a8",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "description": "Commemorative bi-metallic 2 Euro coin struck in Hamburg",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark J",
+      "raw": {
+        "Title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+        "Description": "Commemorative bi-metallic 2 Euro coin struck in Hamburg",
+        "Condition": "UNC",
+        "Notes": "Mint mark J"
+      }
+    }
+  ],
+  "factsByLot": {
+    "lot_67ead0a8": [
+      {
+        "key": "M",
+        "title": "Mint Mark J (Hamburg)",
+        "why": "The 'J' mint mark identifies the historic Hamburg State Mint as the official production site.",
+        "sources": [
+          {
+            "title": "2 Euro Coin Value Guide: Rare Errors, Hidden Details & Collector Discoveries You Should Check Today",
+            "url": "https://www.youtube.com/watch?v=OCNdokcYZgw"
+          }
+        ]
+      },
+      {
+        "key": "Y",
+        "title": "2023 Elbphilharmonie Issue",
+        "why": "This 2023 commemorative issue celebrates the landmark Elbphilharmonie concert hall in Hamburg.",
+        "sources": []
+      },
+      {
+        "key": "D",
+        "title": "Bi-Metallic UNC Quality",
+        "why": "Preserved in pristine Uncirculated condition, featuring the classic German bi-metallic 2 Euro format.",
+        "sources": []
+      }
+    ]
+  },
+  "cards": {
+    "card_4fe1fa9d": {
+      "id": "card_4fe1fa9d",
+      "lotId": "lot_67ead0a8",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "kind": "drawing",
+      "request": "A detailed drawing of the 2023 German 2 Euro commemorative coin depicting the Elbphilharmonie Hamburg concert hall on the inner core, featuring the 'J' mint mark, year 2023, and the outer ring with twelve stars.",
+      "labelsRequested": true,
+      "language": "en",
+      "photoRequested": false,
+      "usedInputImage": false,
+      "svgPath": null,
+      "photoPath": null,
+      "labels": [],
+      "factLabelMap": {},
+      "status": "drawing",
+      "approved": false,
+      "drawMs": null,
+      "error": null
+    }
+  },
+  "cardByLot": {
+    "lot_67ead0a8": "card_4fe1fa9d"
+  }
+}
