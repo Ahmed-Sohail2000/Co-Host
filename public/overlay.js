@@ -19,6 +19,7 @@ const captionText = document.getElementById("captionText");
 let lastSvgKey = "";
 let lastCardId = null;
 let lastAssembleSeq = 0;
+let bootAssetVersion = null;
 
 // Direct mouse drag on /overlay?preview=1 syncs free position straight to OBS!
 if (isPreview) {
@@ -113,7 +114,7 @@ async function applyState(state) {
   titleEl.textContent = onAir.title || "Co-host Card";
   illusEl.hidden = !(onAir.isIllustration || (onAir.photoUrl && (cfg.photoBlend || 0) > 0));
 
-  const svgKey = JSON.stringify({ svgUrl: onAir.svgUrl, highlight: onAir.highlight, flawParts: onAir.flawParts, zoom: cfg.zoom });
+  const svgKey = JSON.stringify({ svgUrl: onAir.svgUrl, highlight: onAir.highlight, flawParts: onAir.flawParts, visibleLabels: onAir.visibleLabels || null, zoom: cfg.zoom });
   const shouldAssemble = Boolean(cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq);
   if (shouldAssemble) lastAssembleSeq = cfg.assembleSeq;
 
@@ -163,7 +164,15 @@ async function applyState(state) {
 function connect() {
   const es = new EventSource("/api/events");
   es.onmessage = (e) => {
-    try { applyState(JSON.parse(e.data)); } catch (err) { console.error(err); }
+    try {
+      const st = JSON.parse(e.data);
+      // OBS keeps this page open for hours: reload once when the front-end code changes
+      if (st.assetVersion) {
+        if (bootAssetVersion && st.assetVersion !== bootAssetVersion) { es.close(); location.reload(); return; }
+        bootAssetVersion = st.assetVersion;
+      }
+      applyState(st);
+    } catch (err) { console.error(err); }
   };
   es.onerror = () => { es.close(); setTimeout(connect, 1500); };
 }
