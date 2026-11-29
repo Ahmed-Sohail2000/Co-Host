@@ -48,7 +48,7 @@ async function runQuery(sql, body = "") {
       "Content-Type": "text/plain; charset=utf-8",
     },
     body,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) {
     const msg = await res.text().catch(() => "");

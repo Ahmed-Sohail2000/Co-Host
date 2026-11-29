@@ -90,6 +90,7 @@ export async function renderSvgInto(container, svgUrl) {
     svgEl.classList.add("cohost-svg-enter");
 
     const vb = parseViewBox(svgEl);
+    svgEl.dataset.rawVb = JSON.stringify(vb);
     const pad = Math.max(vb.w, vb.h) * 0.06;
     const base = { x: vb.x - pad, y: vb.y - pad, w: vb.w + pad * 2, h: vb.h + pad * 2 };
     svgEl.dataset.baseVb = JSON.stringify(base);
@@ -97,6 +98,241 @@ export async function renderSvgInto(container, svgUrl) {
     requestAnimationFrame(() => decorateAllLabels(svgEl));
   }
   return svgEl;
+}
+
+/**
+ * Returns the animatable vector component groups in an F13 SVG (<g id="component-N"> or artwork shapes).
+ * @param {SVGSVGElement} svg
+ * @returns {SVGGraphicsElement[]}
+ */
+function getAnimatableParts(svg) {
+  let parts = [...svg.querySelectorAll('g[id^="component-"]')];
+  if (parts.length < 2) {
+    // Fallback for SVGs without component-N IDs: take top-level artwork groups that don't hold <text>
+    parts = [...svg.children].filter((el) => {
+      const tag = el.tagName.toLowerCase();
+      if (!["g", "path", "rect", "circle", "polygon"].includes(tag)) return false;
+      if (el.classList.contains("cohost-photo-layer") || el.classList.contains("cohost-hl") || el.classList.contains("cohost-flaw")) return false;
+      if (el.querySelector && el.querySelector("text")) return false;
+      return true;
+    });
+  }
+  return parts;
+}
+
+function getPartVectors(svg, parts) {
+  const base = svg.dataset.baseVb ? JSON.parse(svg.dataset.baseVb) : parseViewBox(svg);
+  const midX = base.x + base.w / 2;
+  const midY = base.y + base.h / 2;
+  const unit = Math.min(base.w, base.h);
+
+  return parts.map((el, i) => {
+    if (!el.dataset.vecX) {
+      let dx = 0;
+      let dy = 0;
+      try {
+        const b = el.getBBox();
+        dx = b.x + b.width / 2 - midX;
+        dy = b.y + b.height / 2 - midY;
+      } catch {}
+      const dist = Math.hypot(dx, dy);
+      // Give center parts a clean deterministic radial angle so every part separates dramatically
+      const angle = dist > unit * 0.03 ? Math.atan2(dy, dx) : (i * 2.39996);
+      const mag = Math.max(dist * 1.15, unit * 0.16);
+      el.dataset.vecX = String(Math.cos(angle) * mag);
+      el.dataset.vecY = String(Math.sin(angle) * mag);
+      el.dataset.vecRot = String(((i % 2 === 0 ? 1 : -1) * (8 + (i % 5) * 4)));
+    }
+    return {
+      el,
+      vx: Number(el.dataset.vecX),
+      vy: Number(el.dataset.vecY),
+      rot: Number(el.dataset.vecRot),
+    };
+  });
+}
+
+/**
+ * Smoothly explodes/decomposes F13 vector parts radially (0 = assembled, 100 = fully exploded).
+ * @param {HTMLElement} container
+ * @param {number} percent 0..100
+ */
+export function applyExplode(container, percent = 0) {
+  const svg = container.querySelector("svg");
+  if (!svg) return;
+  const p = Math.max(0, Math.min(100, Number(percent) || 0)) / 100;
+  const parts = getAnimatableParts(svg);
+  const vecs = getPartVectors(svg, parts);
+
+  for (const { el, vx, vy, rot } of vecs) {
+    el.style.transformBox = "fill-box";
+    el.style.transformOrigin = "center";
+    el.style.transition = "transform 420ms cubic-bezier(0.22, 1.12, 0.36, 1), opacity 300ms ease";
+    el.style.opacity = "1";
+    if (p <= 0.001) {
+      el.style.transform = "";
+    } else {
+      el.style.transform = `translate(${(vx * p * 1.15).toFixed(1)}px, ${(vy * p * 1.15).toFixed(1)}px) rotate(${(rot * p).toFixed(1)}deg)`;
+    }
+  }
+}
+
+/**
+ * Plays a staggered "Iron Man suit" fly-in assembly animation where every vector part snaps together,
+ * followed by a smooth fade-in of the labels and leader lines right as assembly finishes!
+ * @param {HTMLElement} container
+ */
+export function playIronManAssemble(container) {
+  const svg = container.querySelector("svg");
+  if (!svg) return;
+  const parts = getAnimatableParts(svg);
+  if (!parts.length) return;
+  const vecs = getPartVectors(svg, parts);
+
+  // Identify label/leader annotation groups (everything with <text> or parallel leader lines/dots)
+  const labelGroups = [];
+  const textParent = svg.querySelector("text")?.parentElement;
+  if (textParent && textParent.parentElement === svg) {
+    const siblings = [...svg.children];
+    const idx = siblings.indexOf(textParent);
+    // Include text group + preceding dot/line/white-halo groups
+    for (let j = Math.max(0, idx - 3); j <= idx; j++) {
+      if (!parts.includes(siblings[j])) labelGroups.push(siblings[j]);
+    }
+  }
+
+  // 1) Instantly scatter all product parts outward & hide labels
+  for (const { el, vx, vy, rot } of vecs) {
+    el.style.transformBox = "fill-box";
+    el.style.transformOrigin = "center";
+    el.style.transition = "none";
+    el.style.opacity = "0";
+    el.style.transform = `translate(${(vx * 1.8).toFixed(1)}px, ${(vy * 1.8).toFixed(1)}px) rotate(${(rot * 1.8).toFixed(1)}deg) scale(0.75)`;
+  }
+  for (const lg of labelGroups) {
+    lg.style.transition = "none";
+    lg.style.opacity = "0";
+  }
+
+  // Force reflow
+  void svg.getBoundingClientRect();
+
+  // 2) Fly every part back into exact assembled position with kinetic stagger!
+  const stepMs = Math.min(30, Math.max(12, Math.floor(720 / Math.max(1, vecs.length))));
+  vecs.forEach(({ el }, idx) => {
+    const delay = idx * stepMs;
+    el.style.transition = `transform 640ms cubic-bezier(0.18, 1.16, 0.32, 1) ${delay}ms, opacity 320ms ease ${delay}ms`;
+    el.style.opacity = "1";
+    el.style.transform = "translate(0px, 0px) rotate(0deg) scale(1)";
+  });
+
+  // 3) Smoothly fade in all labels & leader lines right after parts snap together!
+  const labelDelay = Math.min(920, vecs.length * stepMs + 340);
+  for (const lg of labelGroups) {
+    lg.style.transition = `opacity 480ms ease ${labelDelay}ms`;
+    lg.style.opacity = "1";
+  }
+}
+
+/**
+ * Live Before/After split-screen wipe between F13 photorealistic PNG (left) and F13 SVG vector (right),
+ * with a crisp vertical white divider + ◀▶ handle (keeps all vector <text> labels sharp on top!).
+ * @param {HTMLElement} container
+ * @param {string|null} photoUrl
+ * @param {number} blendPercent 0..100
+ */
+export function applyPhotoBlend(container, photoUrl, blendPercent = 0) {
+  const svg = container.querySelector("svg");
+  if (!svg) return;
+  const p = photoUrl ? Math.max(0, Math.min(100, Number(blendPercent) || 0)) / 100 : 0;
+
+  // Always keep vector artwork at full opacity (the photo wipes cleanly over it via clipPath!)
+  for (const part of getAnimatableParts(svg)) {
+    part.style.opacity = "1";
+  }
+
+  svg.querySelectorAll(".cohost-wipe-ui").forEach((el) => el.remove());
+
+  let imgEl = svg.querySelector("image.cohost-photo-layer");
+  if (!photoUrl || p <= 0.001) {
+    if (imgEl) imgEl.remove();
+    return;
+  }
+
+  const raw = svg.dataset.rawVb ? JSON.parse(svg.dataset.rawVb) : parseViewBox(svg);
+  const unit = Math.min(raw.w, raw.h);
+  const clipId = "cohost-wipe-clip";
+
+  let defs = svg.querySelector("defs");
+  if (!defs) {
+    defs = document.createElementNS(SVG_NS, "defs");
+    svg.insertBefore(defs, svg.firstChild);
+  }
+  let clip = defs.querySelector(`#${clipId}`);
+  if (!clip) {
+    clip = document.createElementNS(SVG_NS, "clipPath");
+    clip.setAttribute("id", clipId);
+    const r = document.createElementNS(SVG_NS, "rect");
+    clip.appendChild(r);
+    defs.appendChild(clip);
+  }
+  const clipRect = clip.querySelector("rect");
+  const wipeW = raw.w * p;
+  clipRect.setAttribute("x", String(raw.x));
+  clipRect.setAttribute("y", String(raw.y));
+  clipRect.setAttribute("width", String(wipeW));
+  clipRect.setAttribute("height", String(raw.h));
+
+  if (!imgEl) {
+    imgEl = document.createElementNS(SVG_NS, "image");
+    imgEl.setAttribute("class", "cohost-photo-layer");
+    imgEl.setAttribute("x", String(raw.x));
+    imgEl.setAttribute("y", String(raw.y));
+    imgEl.setAttribute("width", String(raw.w));
+    imgEl.setAttribute("height", String(raw.h));
+    imgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    imgEl.setAttribute("clip-path", `url(#${clipId})`);
+    imgEl.style.pointerEvents = "none";
+    // Insert right before the <text> group so vector labels stay razor-sharp on top!
+    const textGroup = svg.querySelector("text")?.parentElement;
+    if (textGroup && textGroup.parentElement === svg) {
+      svg.insertBefore(imgEl, textGroup);
+    } else {
+      svg.appendChild(imgEl);
+    }
+  }
+  if (imgEl.getAttribute("href") !== photoUrl) {
+    imgEl.setAttribute("href", photoUrl);
+  }
+  imgEl.style.opacity = "1";
+
+  // Draw sleek vertical scan line (no arrow knob) when between 1% and 99%
+  if (p > 0.01 && p < 0.99) {
+    const splitX = raw.x + wipeW;
+    const g = document.createElementNS(SVG_NS, "g");
+    g.setAttribute("class", "cohost-wipe-ui");
+    g.style.pointerEvents = "none";
+
+    const shadow = document.createElementNS(SVG_NS, "line");
+    shadow.setAttribute("x1", String(splitX));
+    shadow.setAttribute("y1", String(raw.y));
+    shadow.setAttribute("x2", String(splitX));
+    shadow.setAttribute("y2", String(raw.y + raw.h));
+    shadow.setAttribute("stroke", "rgba(0,0,0,0.45)");
+    shadow.setAttribute("stroke-width", String(unit * 0.012));
+    g.appendChild(shadow);
+
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("x1", String(splitX));
+    line.setAttribute("y1", String(raw.y));
+    line.setAttribute("x2", String(splitX));
+    line.setAttribute("y2", String(raw.y + raw.h));
+    line.setAttribute("stroke", "#FFFFFF");
+    line.setAttribute("stroke-width", String(unit * 0.006));
+    g.appendChild(line);
+
+    svg.appendChild(g);
+  }
 }
 
 /**

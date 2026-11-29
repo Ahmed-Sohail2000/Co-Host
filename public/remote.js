@@ -193,7 +193,14 @@ function render() {
   const activeFlaws = onAir?.flawParts || [];
 
   const specBox = $("remoteSpecBox");
+  const rBlend = state?.overlayConfig?.photoBlend ?? 0;
+  const rHasPhoto = Boolean(onAir?.photoUrl);
   specBox.innerHTML = `
+    <div class="spec-group">
+      <div class="lot-label">Vector FX (OBS Live)</div>
+      <button type="button" id="rBtnAssemble" class="s-chip active" style="padding:8px;width:100%">🧲 Iron Man Assemble</button>
+      <label style="font-size:11px;display:flex;align-items:center;gap:8px;opacity:${rHasPhoto ? 1 : 0.45}">🎨 Vector ↔ 📷 Photo <input id="rRngPhoto" type="range" min="0" max="100" value="${rBlend}" ${rHasPhoto ? "" : "disabled"} style="flex:1" /></label>
+    </div>
     <div class="spec-group"><div class="lot-label">State</div><div class="spec-chips">${STATES.map((v) => `<button type="button" class="s-chip r-spec ${liveSpec.state === v ? "active" : ""}" data-field="state" data-val="${v}">${v}</button>`).join("")}</div></div>
     <div class="spec-group"><div class="lot-label">Grade</div><div class="spec-chips">${GRADES.map((v) => `<button type="button" class="s-chip r-spec ${liveSpec.grade === v ? "active" : ""}" data-field="grade" data-val="${v}">${v}</button>`).join("")}</div></div>
     <div class="spec-group"><div class="lot-label">Packaging</div><div class="spec-chips">${PACKS.map((v) => `<button type="button" class="s-chip r-spec ${liveSpec.packaging === v ? "active" : ""}" data-field="packaging" data-val="${v}">${v}</button>`).join("")}</div></div>
@@ -204,6 +211,9 @@ function render() {
         : ""
     }
   `;
+  if ($("rBtnAssemble")) $("rBtnAssemble").onclick = () => req("/api/overlay/config", { triggerAssemble: true });
+  if ($("rRngPhoto")) $("rRngPhoto").onchange = () => req("/api/overlay/config", { photoBlend: Number($("rRngPhoto").value) });
+
   specBox.querySelectorAll(".r-spec").forEach((el) => {
     el.onclick = () => {
       const next = { state: liveSpec.state || "", grade: liveSpec.grade || "", packaging: liveSpec.packaging || "", flaws: [...(liveSpec.flaws || [])] };

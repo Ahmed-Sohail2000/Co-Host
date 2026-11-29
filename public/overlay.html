@@ -15,9 +15,10 @@
         <span class="badge badge-live">LIVE</span>
       </div>
     </header>
-    <div id="specStrip" class="spec-strip" hidden></div>
     <div id="stage" class="overlay-stage"></div>
   </section>
+
+  <div id="specStrip" class="spec-strip" hidden></div>
 
   <aside id="captionBar" class="overlay-caption">
     <span id="captionPill" class="caption-pill" hidden></span>
@@ -25,11 +26,13 @@
   </aside>
 
   <script type="module">
-    import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts } from "/svg-stage.js";
+    import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js";
 
-    if (new URLSearchParams(location.search).get("preview") === "1") {
-      document.body.classList.add("preview-mode");
-    }
+    const params = new URLSearchParams(location.search);
+    const isPreview = params.get("preview") === "1";
+    const isCardMode = params.get("mode") === "card";
+    if (isPreview) document.body.classList.add("preview-mode");
+    if (isCardMode) document.body.classList.add("card-mode");
 
     const cardEl = document.getElementById("card");
     const titleEl = document.getElementById("title");
@@ -40,7 +43,40 @@
     const captionPill = document.getElementById("captionPill");
     const captionText = document.getElementById("captionText");
 
-    let lastKey = "";
+    let lastSvgKey = "";
+    let lastCardId = null;
+    let lastAssembleSeq = 0;
+
+    // Direct mouse drag on /overlay?preview=1 syncs free position straight to OBS!
+    if (isPreview) {
+      let dragging = false;
+      let ox = 0, oy = 0;
+      cardEl.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        const r = cardEl.getBoundingClientRect();
+        ox = e.clientX - r.left;
+        oy = e.clientY - r.top;
+        cardEl.setPointerCapture(e.pointerId);
+      });
+      cardEl.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const x = Math.max(0, Math.min(85, ((e.clientX - ox) / window.innerWidth) * 100));
+        const y = Math.max(0, Math.min(82, ((e.clientY - oy) / window.innerHeight) * 100));
+        cardEl.style.left = `${x.toFixed(1)}vw`;
+        cardEl.style.top = `${y.toFixed(1)}vh`;
+      });
+      cardEl.addEventListener("pointerup", (e) => {
+        if (!dragging) return;
+        dragging = false;
+        const x = Math.max(0, Math.min(85, ((e.clientX - ox) / window.innerWidth) * 100));
+        const y = Math.max(0, Math.min(82, ((e.clientY - oy) / window.innerHeight) * 100));
+        fetch("/api/overlay/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ x: Math.round(x), y: Math.round(y) }),
+        });
+      });
+    }
 
     function renderSpecStrip(spec) {
       if (!spec) { specEl.hidden = true; specEl.innerHTML = ""; return; }
@@ -60,37 +96,62 @@
 
     async function applyState(state) {
       const onAir = state?.onAir || null;
-      const cfg = state?.overlayConfig || { layout: "top-right", zoom: true };
+      const cfg = state?.overlayConfig || { x: 64, y: 6, scale: 100, sticker: false, zoom: true, explode: 0, assembleSeq: 0, photoBlend: 0 };
 
-      document.body.classList.remove("layout-top-right", "layout-top-left", "layout-bottom-left", "layout-sticker", "layout-portrait");
-      document.body.classList.add(`layout-${cfg.layout || "top-right"}`);
+      // Free position & size — exact 1:1 vw/vh math matching the Console 16:9 Live monitor!
+      cardEl.style.left = `${cfg.x ?? 60}vw`;
+      cardEl.style.top = `${cfg.y ?? 6}vh`;
+      cardEl.style.width = `${(28 * ((cfg.scale ?? 100) / 100)).toFixed(2)}vw`;
+      document.body.classList.toggle("layout-sticker", Boolean(cfg.sticker));
 
-      renderSpecStrip(onAir?.spec || null);
-
-      const key = JSON.stringify({ onAir, zoom: cfg.zoom });
-      if (key === lastKey) return;
-      lastKey = key;
+      renderSpecStrip(onAir ? onAir.spec || null : null);
 
       if (!onAir || !onAir.svgUrl) {
+        lastSvgKey = "";
+        lastCardId = null;
         cardEl.classList.remove("visible");
         captionBar.classList.remove("visible");
         return;
       }
 
       titleEl.textContent = onAir.title || "Co-host Card";
-      illusEl.hidden = !onAir.isIllustration;
+      illusEl.hidden = !(onAir.isIllustration || (onAir.photoUrl && (cfg.photoBlend || 0) > 0));
 
-      try {
-        await renderSvgInto(stageEl, onAir.svgUrl);
-        cardEl.classList.add("visible");
-        requestAnimationFrame(() => {
+      const isNewCard = onAir.cardId !== lastCardId;
+      const svgKey = JSON.stringify({ svgUrl: onAir.svgUrl, highlight: onAir.highlight, flawParts: onAir.flawParts, zoom: cfg.zoom });
+      if (svgKey !== lastSvgKey) {
+        lastSvgKey = svgKey;
+        lastCardId = onAir.cardId;
+        try {
+          await renderSvgInto(stageEl, onAir.svgUrl);
+          cardEl.classList.add("visible");
           const svg = stageEl.querySelector("svg");
-          if (svg) decorateAllLabels(svg);
+          if (svg) {
+            svg.classList.remove("cohost-svg-enter");
+            decorateAllLabels(svg);
+          }
           highlightLabel(stageEl, onAir.highlight || null, { zoom: cfg.zoom !== false });
           applyFlawParts(stageEl, onAir.flawParts || []);
-        });
-      } catch (err) {
-        console.error("Overlay render error:", err);
+          applyPhotoBlend(stageEl, onAir.photoUrl || null, cfg.photoBlend || 0);
+          // Reliable 60ms delay after OBS paints the newly visible SVG so Iron Man assembly plays 100% of the time!
+          if (isNewCard && !onAir.highlight) {
+            setTimeout(() => playIronManAssemble(stageEl), 60);
+          }
+        } catch (err) {
+          console.error("Overlay render error:", err);
+        }
+      } else {
+        cardEl.classList.add("visible");
+        applyPhotoBlend(stageEl, onAir.photoUrl || null, cfg.photoBlend || 0);
+        if (cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq) {
+          lastAssembleSeq = cfg.assembleSeq;
+          playIronManAssemble(stageEl);
+        }
+      }
+
+      if (cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq) {
+        lastAssembleSeq = cfg.assembleSeq;
+        requestAnimationFrame(() => playIronManAssemble(stageEl));
       }
 
       if (onAir.caption || onAir.highlight) {
@@ -110,18 +171,10 @@
     function connect() {
       const es = new EventSource("/api/events");
       es.onmessage = (e) => {
-        try {
-          applyState(JSON.parse(e.data));
-        } catch (err) {
-          console.error(err);
-        }
+        try { applyState(JSON.parse(e.data)); } catch (err) { console.error(err); }
       };
-      es.onerror = () => {
-        es.close();
-        setTimeout(connect, 1500);
-      };
+      es.onerror = () => { es.close(); setTimeout(connect, 1500); };
     }
-
     connect();
   </script>
 </body>

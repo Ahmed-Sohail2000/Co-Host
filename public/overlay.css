@@ -1,6 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@500;600;700&display=swap");
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
@@ -25,22 +26,33 @@ body.preview-mode {
   background-position: 0 0, 0 14px, 14px -14px, -14px 0;
 }
 
-/* OBS 5% safe-zone positioning & layout modes */
+/* Free-positioned OBS overlay card — matches Console 16:9 monitor 1:1 in vw/vh! */
 .overlay-card {
   position: fixed;
-  top: 54px;
-  right: 54px;
-  width: min(580px, 44vw);
+  left: 60vw;
+  top: 6vh;
+  width: 28vw;
+  aspect-ratio: 1 / 1.05;
+  display: flex;
+  flex-direction: column;
   background: rgba(243, 242, 236, 0.96);
   border: 2px solid #1D1C18;
   border-bottom: 6px solid #1D1C18;
   border-radius: 14px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
-  overflow: hidden;
+  overflow: visible;
   opacity: 0;
-  transform: translateY(-16px) scale(0.97);
-  transition: opacity 220ms ease, transform 220ms ease;
+  transform: scale(0.98);
+  transition: opacity 140ms ease, transform 140ms ease, left 100ms ease-out, top 100ms ease-out, width 100ms ease-out;
   pointer-events: none;
+}
+
+body.preview-mode .overlay-card {
+  pointer-events: auto;
+  cursor: grab;
+}
+body.preview-mode .overlay-card:active {
+  cursor: grabbing;
 }
 
 .overlay-card.visible {
@@ -48,26 +60,26 @@ body.preview-mode {
   transform: translateY(0) scale(1);
 }
 
-body.layout-top-left .overlay-card {
-  right: auto;
-  left: 54px;
+/* Tight Card Mode (/overlay?mode=card) — fills the entire OBS Browser Source box (e.g. 600x660) with zero wasted frame! */
+body.card-mode .overlay-card {
+  position: fixed;
+  inset: 8px !important;
+  width: auto !important;
+  max-width: none !important;
+  display: flex;
+  flex-direction: column;
 }
-
-body.layout-bottom-left .overlay-card {
-  top: auto;
-  right: auto;
-  left: 54px;
-  bottom: 120px;
+body.card-mode .overlay-stage {
+  flex: 1;
+  height: auto;
 }
-
-body.layout-portrait .overlay-card {
-  top: 72px;
-  right: 50%;
-  transform: translateX(50%) translateY(-14px) scale(0.97);
-  width: min(520px, 86vw);
+body.card-mode .overlay-caption {
+  bottom: 14px;
+  max-width: calc(100vw - 28px);
+  padding: 8px 14px;
 }
-body.layout-portrait .overlay-card.visible {
-  transform: translateX(50%) translateY(0) scale(1);
+body.card-mode .caption-text {
+  font-size: 15px;
 }
 
 /* Floating transparent vector sticker mode (no box chrome — pure vector over video!) */
@@ -123,70 +135,50 @@ body.layout-sticker .overlay-stage {
 .badge-live { background: #D9363E; color: #fff; }
 .badge-illus { background: #FFD23F; color: #1D1C18; }
 
+/* Broadcast HUD floating spec pills (sleek glassmorphic dock, never a clunky top bar!) */
 .spec-strip {
+  position: fixed;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 14px;
-  background: #F3F2EC;
-  border-bottom: 1.5px solid #D3D0C4;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(29, 28, 24, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  z-index: 4;
 }
 .spec-pill {
   font-family: "IBM Plex Mono", monospace;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
-  background: #FAF9F5;
-  border: 1.5px solid #1D1C18;
-  color: #1D1C18;
+  background: rgba(255, 255, 255, 0.12);
+  color: #F3F2EC;
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
-.spec-pill.good { background: #DFF5EA; border-color: #1E8E5A; color: #14633E; }
-.spec-pill.warn { background: #FFF4CC; border-color: #C79E16; color: #6B5200; }
-.spec-pill.flaw { background: #FDE2E4; border-color: #D9363E; color: #9E1E25; }
-
-body.layout-sticker .spec-strip {
-  background: rgba(243, 242, 236, 0.94);
-  border: 1.5px solid #1D1C18;
-  border-radius: 10px;
-  margin-bottom: 6px;
-}
+.spec-pill.good { background: rgba(30, 142, 90, 0.9); border-color: #4AD692; color: #fff; }
+.spec-pill.warn { background: #FFD23F; border-color: #FFD23F; color: #1D1C18; }
+.spec-pill.flaw { background: #D9363E; border-color: #FF6B72; color: #fff; }
 
 .overlay-stage {
   position: relative;
+  flex: 1;
   width: 100%;
-  height: min(460px, 54vh);
-  padding: 14px;
+  min-height: 0;
+  padding: 8px;
   background: #FFFFFF;
+  border-radius: 0 0 12px 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-/* Live vector stamp (SOLD! / LIVE DEAL / AUTHENTIC) */
-.vector-stamp {
-  position: absolute;
-  top: 22px;
-  left: 22px;
-  padding: 8px 18px;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #D9363E;
-  background: rgba(255, 255, 255, 0.92);
-  border: 4px solid #D9363E;
-  border-radius: 10px;
-  transform: rotate(-10deg) scale(1);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
-  animation: stampPop 240ms cubic-bezier(0.22, 1.4, 0.36, 1);
-  z-index: 5;
-}
-
-@keyframes stampPop {
-  from { transform: rotate(-16deg) scale(1.6); opacity: 0; }
-  to { transform: rotate(-10deg) scale(1); opacity: 1; }
 }
 
 /* Vector entrance & highlight styles */

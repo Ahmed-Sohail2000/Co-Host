@@ -183,26 +183,27 @@
               <span id="liveAirStatus" class="pill">OFF AIR</span>
             </div>
 
-            <div class="live-toolbar">
-              <label>OBS Layout:
-                <select id="selOverlayLayout" style="width:auto;padding:4px 8px;font-size:12px">
-                  <option value="top-right">Top-Right (16:9)</option>
-                  <option value="top-left">Top-Left (16:9)</option>
-                  <option value="bottom-left">Bottom-Left</option>
-                  <option value="sticker">Floating Sticker (No Box)</option>
-                  <option value="portrait">9:16 Vertical Stream</option>
-                </select>
-              </label>
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer" title="Zooms 3x onto the highlighted label when you press 1-4">
-                <input id="chkMacroZoom" type="checkbox" checked /> Macro Zoom 3× (on 1–4)
-              </label>
+            <div class="fx-bar">
+              <button id="btnIronMan" class="btn btn-sm btn-primary" type="button" title="Staggered fly-in assembly of every F13 vector part">🧲 Assemble</button>
+              <label id="photoBlendWrap" style="display:flex;align-items:center;gap:5px" title="Split-screen wipe between F13 photorealistic PNG and SVG vector">🎨↔📷 <input id="rngPhotoBlend" type="range" min="0" max="100" value="0" /></label>
+              <button id="btnWipeAnim" class="btn btn-sm btn-yellow" type="button" title="Animate split-screen wipe">✨ Wipe</button>
+              <div class="fx-checks">
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer" title="Float vector directly over camera with no white box"><input id="chkSticker" type="checkbox" checked /> Sticker</label>
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input id="chkMacroZoom" type="checkbox" checked /> 3× Zoom</label>
+              </div>
             </div>
 
             <div id="liveConditionBar" class="spec-box" style="margin:0 0 10px;padding:7px 10px"></div>
 
-            <div class="stage-preview">
-              <div id="liveStage" class="stage-canvas"></div>
-              <div id="liveCaptionPreview" style="margin-top:10px;font-size:14px;min-height:22px;color:#FFD23F"></div>
+            <div id="obsMonitor" class="stage-preview" title="Drag overlay to reposition · Drag any yellow corner to resize live in OBS">
+              <div id="obsProxy" class="obs-card-proxy sticker" hidden>
+                <div id="liveStage" class="stage-canvas"></div>
+                <div class="obs-resize-handle nw" data-corner="nw" title="Resize"></div>
+                <div class="obs-resize-handle ne" data-corner="ne" title="Resize"></div>
+                <div class="obs-resize-handle sw" data-corner="sw" title="Resize"></div>
+                <div class="obs-resize-handle se" data-corner="se" title="Resize"></div>
+              </div>
+              <div id="liveCaptionPreview" class="obs-caption-proxy" hidden></div>
             </div>
             <div id="liveHotkeys" class="hotkey-bar"></div>
             <div id="liveFlawParts" style="margin-top:10px"></div>

@@ -244,7 +244,7 @@ app.post("/api/lots/:id/prepare", async (req, res) => {
   if (!lot) return res.status(404).json({ ok: false, error: "Product not found" });
 
   const language = req.body?.language === "de" ? "de" : "en";
-  const usePhoto = Boolean(req.body?.photo);
+  const usePhoto = req.body?.photo !== false; // Always request pixel-aligned photo:true for Vector↔Photo slider!
   const forceRedraw = Boolean(req.body?.forceRedraw);
 
   try {
@@ -374,6 +374,7 @@ app.post("/api/cards/:id/redraw", (req, res) => {
   if (typeof req.body?.labels === "boolean") card.labelsRequested = req.body.labels;
   if (req.body?.language) card.language = req.body.language;
   if (typeof req.body?.photo === "boolean") card.photoRequested = req.body.photo;
+  else card.photoRequested = card.kind === "drawing" || card.kind === "diagram";
   card.approved = false;
   card.status = "queued";
   card.error = null;
@@ -531,6 +532,7 @@ app.post("/api/ask-photo", async (req, res) => {
     request,
     labels: true,
     language,
+    photo: true,
     image: refImage,
     addToTray: true,
   });
@@ -538,16 +540,21 @@ app.post("/api/ask-photo", async (req, res) => {
   res.json({ ok: true, item: trayItem, job });
 });
 
-// OBS overlay layout, macro-zoom toggle, and live vector stamp (SOLD! / RARE / AUTHENTIC)
+// OBS overlay free positioning (x%, y%, scale%), sticker mode, macro zoom, Iron Man explode/assemble, and Vector↔Photo blend
 app.post("/api/overlay/config", (req, res) => {
-  const { layout, zoom, stamp } = req.body || {};
-  if (["top-right", "top-left", "bottom-left", "sticker", "portrait"].includes(layout)) {
-    state.overlayConfig.layout = layout;
+  const b = req.body || {};
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v)));
+  if (Number.isFinite(Number(b.x))) state.overlayConfig.x = clamp(b.x, 0, 88);
+  if (Number.isFinite(Number(b.y))) state.overlayConfig.y = clamp(b.y, 0, 85);
+  if (Number.isFinite(Number(b.scale))) state.overlayConfig.scale = clamp(b.scale, 45, 160);
+  if (typeof b.sticker === "boolean") state.overlayConfig.sticker = b.sticker;
+  if (typeof b.zoom === "boolean") state.overlayConfig.zoom = b.zoom;
+  if (Number.isFinite(Number(b.explode))) state.overlayConfig.explode = clamp(b.explode, 0, 100);
+  if (b.triggerAssemble) {
+    state.overlayConfig.explode = 0;
+    state.overlayConfig.assembleSeq = (state.overlayConfig.assembleSeq || 0) + 1;
   }
-  if (typeof zoom === "boolean") state.overlayConfig.zoom = zoom;
-  if (stamp !== undefined) {
-    state.overlayConfig.stamp = stamp ? String(stamp).slice(0, 24) : null;
-  }
+  if (Number.isFinite(Number(b.photoBlend))) state.overlayConfig.photoBlend = clamp(b.photoBlend, 0, 100);
   broadcast();
   res.json({ ok: true, overlayConfig: state.overlayConfig });
 });
@@ -616,6 +623,7 @@ app.post("/api/air", (req, res) => {
   state.onAir = {
     cardId: body.cardId,
     svgUrl: body.svgUrl || card?.svgPath || `/cards/${body.cardId}.svg`,
+    photoUrl: body.photoUrl ?? card?.photoPath ?? (sameCard ? state.onAir?.photoUrl : null) ?? null,
     highlight: body.highlight || null,
     caption: body.caption || "",
     title: body.title || card?.title || "Co-host",

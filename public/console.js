@@ -1,4 +1,4 @@
-import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts } from "/svg-stage.js";
+import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js";
 
 const DEMO_CSV = [
   "Category,Sub Category,Title,Description,Quantity,Type,Price,Shipping Profile,Condition,SKU",
@@ -190,8 +190,122 @@ async function toggleVoiceCue() {
 $("btnHomeVoice").onclick = toggleVoiceCue;
 $("btnLiveVoice").onclick = toggleVoiceCue;
 
-$("selOverlayLayout").onchange = () => api("/api/overlay/config", { layout: $("selOverlayLayout").value });
+// Interactive 16:9 Live OBS Monitor: drag anywhere to move, drag ANY of the 4 yellow corners to resize!
+let isMonitorDragging = false;
+let lastPreviewCardId = null;
+
+(function initObsMonitorDrag() {
+  const monitor = $("obsMonitor");
+  const proxy = $("obsProxy");
+  let mode = null; // "move" | "nw" | "ne" | "sw" | "se"
+  let startX = 0, startY = 0, origLeft = 60, origTop = 6, origScale = 100;
+  let lastSend = 0;
+
+  function pushCfg(patch, force = false) {
+    const now = Date.now();
+    if (!force && now - lastSend < 70) return;
+    lastSend = now;
+    api("/api/overlay/config", patch);
+  }
+
+  proxy.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const handle = e.target.closest(".obs-resize-handle");
+    mode = handle ? handle.dataset.corner : "move";
+    isMonitorDragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    origLeft = appState?.overlayConfig?.x ?? 60;
+    origTop = appState?.overlayConfig?.y ?? 6;
+    origScale = appState?.overlayConfig?.scale ?? 100;
+    proxy.setPointerCapture(e.pointerId);
+  });
+
+  proxy.addEventListener("pointermove", (e) => {
+    if (!mode) return;
+    const mr = monitor.getBoundingClientRect();
+    const dxPct = ((e.clientX - startX) / mr.width) * 100;
+    const dyPct = ((e.clientY - startY) / mr.height) * 100;
+
+    if (mode === "move") {
+      const x = Math.round(Math.max(0, Math.min(82, origLeft + dxPct)));
+      const y = Math.round(Math.max(0, Math.min(78, origTop + dyPct)));
+      proxy.style.left = `${x}%`;
+      proxy.style.top = `${y}%`;
+      pushCfg({ x, y });
+    } else {
+      const dirX = mode.includes("w") ? -1 : 1;
+      const scale = Math.round(Math.max(45, Math.min(160, origScale + dxPct * dirX * 2.6)));
+      const patch = { scale };
+      if (mode.includes("w")) {
+        const wDiff = (28 * (scale - origScale)) / 100;
+        const x = Math.round(Math.max(0, Math.min(82, origLeft - wDiff)));
+        proxy.style.left = `${x}%`;
+        patch.x = x;
+      }
+      if (mode.includes("n")) {
+        const y = Math.round(Math.max(0, Math.min(78, origTop + dyPct)));
+        proxy.style.top = `${y}%`;
+        patch.y = y;
+      }
+      proxy.style.width = `${Math.round(28 * (scale / 100))}%`;
+      pushCfg(patch);
+    }
+  });
+
+  proxy.addEventListener("pointerup", (e) => {
+    if (!mode) return;
+    const mr = monitor.getBoundingClientRect();
+    const dxPct = ((e.clientX - startX) / mr.width) * 100;
+    const dyPct = ((e.clientY - startY) / mr.height) * 100;
+    if (mode === "move") {
+      pushCfg({
+        x: Math.round(Math.max(0, Math.min(82, origLeft + dxPct))),
+        y: Math.round(Math.max(0, Math.min(78, origTop + dyPct))),
+      }, true);
+    } else {
+      const dirX = mode.includes("w") ? -1 : 1;
+      const scale = Math.round(Math.max(45, Math.min(160, origScale + dxPct * dirX * 2.6)));
+      const patch = { scale };
+      if (mode.includes("w")) patch.x = Math.round(Math.max(0, Math.min(82, origLeft - (28 * (scale - origScale)) / 100)));
+      if (mode.includes("n")) patch.y = Math.round(Math.max(0, Math.min(78, origTop + dyPct)));
+      pushCfg(patch, true);
+    }
+    mode = null;
+    isMonitorDragging = false;
+  });
+})();
+
+// Sticker, Macro Zoom, Iron Man Assemble, and Before/After Split-Wipe Photo↔Vector slider
+$("chkSticker").onchange = () => api("/api/overlay/config", { sticker: $("chkSticker").checked });
 $("chkMacroZoom").onchange = () => api("/api/overlay/config", { zoom: $("chkMacroZoom").checked });
+$("btnIronMan").onclick = () => {
+  playIronManAssemble($("liveStage"));
+  api("/api/overlay/config", { triggerAssemble: true });
+};
+$("rngPhotoBlend").oninput = () => {
+  const val = Number($("rngPhotoBlend").value);
+  applyPhotoBlend($("liveStage"), appState?.onAir?.photoUrl || null, val);
+  api("/api/overlay/config", { photoBlend: val });
+};
+
+let wipeTimer = null;
+$("btnWipeAnim").onclick = () => {
+  if (!appState?.onAir?.photoUrl) {
+    showToast("Redraw this card once (Redraw SVG Only) to generate its aligned photo", true);
+    return;
+  }
+  clearInterval(wipeTimer);
+  let step = 0;
+  const frames = [0, 12, 26, 42, 58, 74, 88, 100, 100, 100, 86, 70, 52, 34, 18, 0];
+  wipeTimer = setInterval(() => {
+    const val = frames[step++];
+    $("rngPhotoBlend").value = String(val);
+    applyPhotoBlend($("liveStage"), appState?.onAir?.photoUrl || null, val);
+    api("/api/overlay/config", { photoBlend: val });
+    if (step >= frames.length) clearInterval(wipeTimer);
+  }, 110);
+};
 
 async function loadAnalytics() {
   try {
@@ -561,27 +675,51 @@ async function renderLive() {
   renderProductList("liveRunList");
   const { product, card, facts } = getCurrentProductAndCard();
   const onAir = appState?.onAir;
-  const cfg = appState?.overlayConfig || { layout: "top-right", zoom: true, stamp: null };
+  const cfg = appState?.overlayConfig || { sticker: false, zoom: true, photoBlend: 0 };
 
-  $("selOverlayLayout").value = cfg.layout || "top-right";
+  $("chkSticker").checked = Boolean(cfg.sticker);
   $("chkMacroZoom").checked = cfg.zoom !== false;
+  if (document.activeElement !== $("rngPhotoBlend")) $("rngPhotoBlend").value = String(cfg.photoBlend ?? 0);
+  const hasPhoto = Boolean(onAir?.photoUrl);
+  $("rngPhotoBlend").disabled = !hasPhoto;
+  $("btnWipeAnim").disabled = !hasPhoto;
+  $("photoBlendWrap").style.opacity = hasPhoto ? "1" : "0.5";
+  $("photoBlendWrap").title = hasPhoto ? "Split-screen wipe between F13 photorealistic PNG and SVG vector" : "Redraw this card once (Redraw SVG Only) to generate its aligned photo";
 
   $("liveAirStatus").textContent = onAir ? `ON AIR · ${onAir.title}` : "OFF AIR";
   $("liveAirStatus").className = onAir ? "pill live" : "pill";
 
   const stage = $("liveStage");
+  const proxy = $("obsProxy");
+  const capEl = $("liveCaptionPreview");
+
+  if (!isMonitorDragging) {
+    proxy.style.left = `${cfg.x ?? 60}%`;
+    proxy.style.top = `${cfg.y ?? 6}%`;
+    proxy.style.width = `${Math.round(28 * ((cfg.scale ?? 100) / 100))}%`;
+  }
+  proxy.classList.toggle("sticker", Boolean(cfg.sticker));
+
   if (onAir?.svgUrl) {
+    const isNewPreviewCard = onAir.cardId !== lastPreviewCardId;
+    lastPreviewCardId = onAir.cardId;
+    proxy.hidden = false;
     await renderSvgInto(stage, onAir.svgUrl);
     requestAnimationFrame(() => {
       const svg = stage.querySelector("svg");
       if (svg) decorateAllLabels(svg);
       highlightLabel(stage, onAir.highlight || null, { zoom: cfg.zoom !== false });
       applyFlawParts(stage, onAir.flawParts || []);
+      applyPhotoBlend(stage, onAir.photoUrl || null, cfg.photoBlend || 0);
+      if (isNewPreviewCard && !onAir.highlight) playIronManAssemble(stage);
     });
-    $("liveCaptionPreview").textContent = onAir.caption || (onAir.highlight ? `Highlighting: ${onAir.highlight}` : "");
+    const cap = onAir.caption || (onAir.highlight ? `Highlighting: ${onAir.highlight}` : "");
+    capEl.textContent = cap;
+    capEl.hidden = !cap;
   } else {
-    stage.innerHTML = `<span style="color:var(--muted)">Overlay hidden — press [Space] to put the active card on stream</span>`;
-    $("liveCaptionPreview").textContent = "";
+    lastPreviewCardId = null;
+    proxy.hidden = true;
+    capEl.hidden = true;
   }
 
   // Dynamic Live Condition Bar — 4 clearly separated rows (State / Grade / Box / Flaws)
@@ -777,7 +915,10 @@ function renderLiveQueue() {
 
 // One-hand German QWERTZ-friendly hotkeys on Live view
 window.addEventListener("keydown", (e) => {
-  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+  const el = document.activeElement;
+  const isTextTyping =
+    el && (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el.tagName === "INPUT" && !["range", "checkbox", "button"].includes(el.type)));
+  if (isTextTyping) return;
   if (!$("view-live").classList.contains("active")) return;
   const { product, card, facts } = getCurrentProductAndCard();
 
@@ -800,17 +941,34 @@ window.addEventListener("keydown", (e) => {
       ? api("/api/air", { cardId: null })
       : api("/api/air", { cardId: card.id, svgUrl: card.svgPath, title: product.title, highlight: null, caption: "" });
   }
-  if (["1", "2", "3", "4"].includes(e.key) && card?.approved && card.svgPath) {
-    const fact = facts[Number(e.key) - 1];
-    if (fact) {
-      e.preventDefault();
-      return api("/api/air", {
-        cardId: card.id,
-        svgUrl: card.svgPath,
-        title: product.title,
-        highlight: card.factLabelMap?.[fact.key] || null,
-        caption: `${fact.title} — ${fact.why}`,
-      });
+  if (["1", "2", "3", "4"].includes(e.key)) {
+    const onAir = appState?.onAir;
+    const isOtherOnAir = Boolean(onAir && (!card || onAir.cardId !== card.id));
+    if (isOtherOnAir && onAir?.labels?.length) {
+      const lbl = onAir.labels[Number(e.key) - 1];
+      if (lbl) {
+        e.preventDefault();
+        return api("/api/air", {
+          cardId: onAir.cardId,
+          svgUrl: onAir.svgUrl,
+          title: onAir.title,
+          highlight: onAir.highlight === lbl ? null : lbl,
+          caption: onAir.highlight === lbl ? "" : lbl,
+        });
+      }
+    }
+    if (card?.approved && card.svgPath) {
+      const fact = facts[Number(e.key) - 1];
+      if (fact) {
+        e.preventDefault();
+        return api("/api/air", {
+          cardId: card.id,
+          svgUrl: card.svgPath,
+          title: product.title,
+          highlight: card.factLabelMap?.[fact.key] || null,
+          caption: `${fact.title} — ${fact.why}`,
+        });
+      }
     }
   }
 });

@@ -142,8 +142,70 @@ textarea { resize: vertical; min-height: 76px; }
 
 /* Live screen (wide center OBS mirror, clean 2-bucket controls) */
 .live-grid { display: grid; grid-template-columns: 230px 1.65fr 295px; gap: 16px; align-items: start; }
-.stage-preview { background: #1D1C18; border-radius: 12px; padding: 14px; color: #F3F2EC; }
-.stage-canvas { background: #fff; border-radius: 10px; height: 360px; padding: 14px; display: flex; align-items: center; justify-content: center; }
+.stage-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid #1D1C18;
+  background:
+    linear-gradient(45deg, #6A6963 25%, transparent 25%),
+    linear-gradient(-45deg, #6A6963 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #6A6963 75%),
+    linear-gradient(-45deg, transparent 75%, #6A6963 75%);
+  background-color: #5C5B56;
+  background-size: 24px 24px;
+  background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+  color: #F3F2EC;
+  user-select: none;
+}
+.obs-card-proxy {
+  position: absolute;
+  left: 60%;
+  top: 6%;
+  width: 34%;
+  aspect-ratio: 1 / 1.05;
+  background: rgba(250, 249, 245, 0.96);
+  border: 2px solid #FFD23F;
+  border-radius: 10px;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.obs-card-proxy:active { cursor: grabbing; }
+.obs-card-proxy.sticker {
+  background: transparent;
+  border: 1.5px dashed rgba(255, 210, 63, 0.65);
+  box-shadow: none;
+}
+.obs-resize-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: #FFD23F;
+  border: 2px solid #1D1C18;
+  z-index: 5;
+}
+.obs-resize-handle.nw { left: -7px; top: -7px; cursor: nwse-resize; }
+.obs-resize-handle.ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.obs-resize-handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.obs-resize-handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.stage-canvas { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.obs-caption-proxy {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  max-width: 90%; padding: 5px 12px; border-radius: 8px;
+  background: rgba(29, 28, 24, 0.92); border: 1.5px solid #FFD23F;
+  color: #FFD23F; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none;
+}
+.fx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 10px; background: #FAF9F5; border-radius: 8px; border: 1.5px solid var(--border); font-size: 12px; }
+.fx-checks { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.fx-bar input[type="range"] { width: 96px; accent-color: var(--violet); }
 .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); padding: 3px; border-radius: 8px; border: 1px solid var(--border); margin: 12px 0 8px; }
 .seg-btn { border: 0; background: transparent; padding: 6px 8px; border-radius: 6px; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .seg-btn.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
@@ -172,7 +234,7 @@ textarea { resize: vertical; min-height: 76px; }
 }
 .toast.show { opacity: 1; }
 .toast.err { border-color: var(--red); background: #3A1215; }
-.live-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 10px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border); font-size: 12px; }
+.live-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; padding: 9px 11px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border); font-size: 12px; }
 
 /* Product Condition & Flaws editor */
 .spec-box { margin-top: 12px; padding: 10px 12px; background: var(--bg); border: 1.5px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; gap: 7px; }

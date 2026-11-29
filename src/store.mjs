@@ -28,13 +28,23 @@ function writeJson(filePath, data) {
 }
 
 const persisted = readJson(STATE_FILE, {});
+const savedCfg = persisted.overlayConfig || {};
 
 /** Single source of truth for the live session. */
 export const state = {
   currentShowId: persisted.currentShowId || null,
   currentLotId: persisted.currentLotId || null,
   onAir: persisted.onAir || null,
-  overlayConfig: persisted.overlayConfig || { layout: "top-right", zoom: true, stamp: null },
+  overlayConfig: {
+    x: Number.isFinite(savedCfg.x) ? savedCfg.x : 64,
+    y: Number.isFinite(savedCfg.y) ? savedCfg.y : 6,
+    scale: Number.isFinite(savedCfg.scale) ? savedCfg.scale : 100,
+    sticker: savedCfg.sticker !== undefined ? Boolean(savedCfg.sticker) : true,
+    zoom: savedCfg.zoom !== false,
+    explode: Number.isFinite(savedCfg.explode) ? savedCfg.explode : 0,
+    assembleSeq: Number(savedCfg.assembleSeq) || 0,
+    photoBlend: Number.isFinite(savedCfg.photoBlend) ? savedCfg.photoBlend : 0,
+  },
   jobs: [],
   tray: persisted.tray || [],
   pingText: "Ready",
