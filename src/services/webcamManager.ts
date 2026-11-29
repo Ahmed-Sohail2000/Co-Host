@@ -154,15 +154,25 @@ export function stopMediaStream(stream: MediaStream | null): void {
 }
 
 /**
- * Request webcam access at 1280×720, automatically falling back to unconstrained
- * `video: true` if the camera rejects the requested resolution or deviceId.
+ * Request webcam access at the chosen resolution (defaults to 1280×720),
+ * automatically falling back to unconstrained `video: true` if the camera
+ * rejects the requested resolution or deviceId.
  *
  * @param preferredDeviceId - Optional specific device ID.
+ * @param resolutionId - Optional resolution preset ('1280x720' | '1920x1080' | '640x480').
  * @returns Live `MediaStream`, readable camera device list, and active device metadata.
  */
-export async function requestWebcamStream(preferredDeviceId?: string): Promise<WebcamStartResult> {
+export async function requestWebcamStream(
+  preferredDeviceId?: string,
+  resolutionId: '1280x720' | '1920x1080' | '640x480' = '1280x720'
+): Promise<WebcamStartResult> {
+  const resPreset =
+    APP_CONFIG.webcam.resolutions.find((r) => r.id === resolutionId) ??
+    APP_CONFIG.webcam.resolutions[0];
+
   logFunctionCall('webcamManager.requestWebcamStream', {
     hasPreferredDevice: Boolean(preferredDeviceId),
+    resolution: resPreset.id,
   });
 
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -177,12 +187,12 @@ export async function requestWebcamStream(preferredDeviceId?: string): Promise<W
       video: deviceId
         ? {
             deviceId: { ideal: deviceId },
-            width: { ideal: APP_CONFIG.webcam.preferredWidth },
-            height: { ideal: APP_CONFIG.webcam.preferredHeight },
+            width: { ideal: resPreset.width },
+            height: { ideal: resPreset.height },
           }
         : {
-            width: { ideal: APP_CONFIG.webcam.preferredWidth },
-            height: { ideal: APP_CONFIG.webcam.preferredHeight },
+            width: { ideal: resPreset.width },
+            height: { ideal: resPreset.height },
           },
       audio: false,
     });
@@ -191,7 +201,7 @@ export async function requestWebcamStream(preferredDeviceId?: string): Promise<W
     if (info.code === 'denied' || info.code === 'not_found' || info.code === 'in_use') {
       throw primaryErr;
     }
-    // Fallback to any resolution / default camera if 1280×720 or saved deviceId is rejected.
+    // Fallback to any resolution / default camera if requested constraints are rejected.
     stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
   }
 

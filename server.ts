@@ -22,6 +22,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { initClickHouseOnStartup } from './src/server/clickhouseService.ts';
 import { createGeminiRouter } from './src/server/geminiRoutes.ts';
 import { createObsRelayRouter } from './src/server/obsRelayService.ts';
 import { createPartnerRouter } from './src/server/partnerRoutes.ts';
@@ -74,6 +75,20 @@ async function startServer(): Promise<void> {
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'Co-Host Studio' });
   });
+
+  // Serve SECURITY.md cleanly for the Credits / Aikido link.
+  app.get('/SECURITY.md', (_req, res) => {
+    const secPath = path.resolve(__dirname, 'SECURITY.md');
+    if (fs.existsSync(secPath)) {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.sendFile(secPath);
+      return;
+    }
+    res.status(404).type('text/plain').send('SECURITY.md not found.');
+  });
+
+  // Ensure ClickHouse tables exist on startup when credentials are configured.
+  void initClickHouseOnStartup();
 
   const distDir = path.resolve(__dirname, 'dist');
 

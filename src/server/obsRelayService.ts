@@ -489,8 +489,37 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
         }
 
         window.requestAnimationFrame(function () {
+          applyDetachedParts(view && view.parts ? view.parts : null);
           spotlightLabel(st.highlight);
         });
+      }
+
+      function applyDetachedParts(partsMap) {
+        var svg = svgMountEl.querySelector('svg');
+        if (!svg) return;
+        var allTagged = svg.querySelectorAll('[data-part-id]');
+        for (var i = 0; i < allTagged.length; i++) {
+          var pid = allTagged[i].getAttribute('data-part-id');
+          var off = partsMap && pid ? partsMap[pid] : null;
+          if (off && (off.dx || off.dy)) {
+            allTagged[i].setAttribute('transform', 'translate(' + off.dx + ', ' + off.dy + ')');
+          } else {
+            allTagged[i].removeAttribute('transform');
+          }
+        }
+        // Fallback: translate matching text elements by index if data-part-id isn't baked into raw SVG.
+        if (allTagged.length === 0 && partsMap) {
+          var texts = svg.querySelectorAll('text');
+          var keys = Object.keys(partsMap);
+          for (var j = 0; j < keys.length; j++) {
+            var key = keys[j];
+            var idx = parseInt(key.replace(/^L/, ''), 10);
+            var delta = partsMap[key];
+            if (!isNaN(idx) && texts[idx] && delta && (delta.dx || delta.dy)) {
+              texts[idx].setAttribute('transform', 'translate(' + delta.dx + ', ' + delta.dy + ')');
+            }
+          }
+        }
       }
 
       fetch('/api/obs/state')
@@ -539,6 +568,10 @@ export function createObsRelayRouter(): Router {
     logFunctionCall('GET /obs/overlay', { layout });
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'self';"
+    );
     res.send(renderObsOverlayHtml(layout));
   });
 

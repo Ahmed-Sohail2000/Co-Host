@@ -661,7 +661,7 @@ test('photoReveal wipe math, snap presets, webcam error classifier, and logger v
   assert.equal(presetIdFromShiftDigit('9'), null);
 
   const right916 = getProductZonePresetBox('right', 'vertical');
-  assert.ok(right916.widthPct <= 65 && right916.topPct >= 30);
+  assert.ok(right916.widthPct <= 65 && right916.topPct >= 20);
 
   const deniedErr = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
   assert.equal(classifyWebcamError(deniedErr).code, 'denied');

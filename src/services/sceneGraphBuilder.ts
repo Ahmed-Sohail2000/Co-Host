@@ -22,6 +22,7 @@
 
 import { logFunctionCall } from '../utils/logger';
 import type { SceneForAI, SceneGraph, SceneLabel } from '../types/cohost';
+import { assignShapesToLabels, type ShapeBox } from './partDetachLogic';
 
 export interface RawTextBox {
   index: number;
@@ -33,6 +34,7 @@ export interface RawTextBox {
 }
 
 export interface RawSegment {
+  elementIndex?: number;
   p1: { x: number; y: number };
   p2: { x: number; y: number };
 }
@@ -41,10 +43,10 @@ const PURE_NUMBER_REGEX = /^[\d.,−+\-%°€$£\s/]+$/;
 
 /**
  * Pure geometry implementation of scene-graph construction, decoupled from DOM
- * APIs so multi-line merging and leader-line anchor resolution are verified
- * deterministically via `node:test`.
+ * APIs so multi-line merging, leader-line anchor resolution, and part-shape
+ * clustering are verified deterministically via `node:test`.
  *
- * @param params - Measured stage dimensions, viewBox, text boxes, and line segments.
+ * @param params - Measured stage dimensions, viewBox, text boxes, line segments, and optional shape boxes.
  * @returns Percentage-normalized `SceneGraph`.
  */
 export function buildSceneGraphFromGeometry(params: {
@@ -53,12 +55,14 @@ export function buildSceneGraphFromGeometry(params: {
   stageHeight: number;
   textBoxes: RawTextBox[];
   leaderSegments: RawSegment[];
+  shapeBoxes?: ShapeBox[];
 }): SceneGraph {
   logFunctionCall('buildSceneGraphFromGeometry', {
     stageWidth: params.stageWidth,
     stageHeight: params.stageHeight,
     textCount: params.textBoxes.length,
     segmentCount: params.leaderSegments.length,
+    shapeCount: params.shapeBoxes?.length ?? 0,
   });
 
   const stageW = Math.max(1, params.stageWidth);
@@ -124,6 +128,7 @@ export function buildSceneGraphFromGeometry(params: {
 
     let bestAnchor: { x: number; y: number } | null = null;
     let bestNear = Number.POSITIVE_INFINITY;
+    let bestLeaderIndex: number | undefined;
 
     for (const seg of params.leaderSegments) {
       const dp = distToBox(seg.p1);
@@ -138,6 +143,7 @@ export function buildSceneGraphFromGeometry(params: {
       if (near < bestNear) {
         bestNear = near;
         bestAnchor = farPoint;
+        bestLeaderIndex = seg.elementIndex;
       }
     }
 
@@ -163,8 +169,17 @@ export function buildSceneGraphFromGeometry(params: {
       isTitle,
       isNumber,
       textElementIndices: o.textElementIndices,
+      leaderElementIndices: bestLeaderIndex !== undefined ? [bestLeaderIndex] : [],
+      shapeElementIndices: [],
     };
   });
+
+  if (params.shapeBoxes && params.shapeBoxes.length > 0) {
+    const shapeMap = assignShapesToLabels(labels, params.shapeBoxes, stageW, stageH);
+    for (const label of labels) {
+      label.shapeElementIndices = shapeMap[label.id] ?? [];
+    }
+  }
 
   return {
     viewBox: params.viewBox,
@@ -174,7 +189,8 @@ export function buildSceneGraphFromGeometry(params: {
 
 /**
  * Inspect a live rendered `SVGSVGElement` in the browser DOM using
- * `getBoundingClientRect` and `getScreenCTM` to produce its `SceneGraph`.
+ * `getBoundingClientRect` and `getScreenCTM` to produce its `SceneGraph`,
+ * including deterministic part-group shape & leader element indices.
  *
  * @param svgEl - Mounted sanitized `SVGSVGElement`.
  * @returns Extracted `SceneGraph`.
@@ -219,45 +235,70 @@ export function extractSceneGraphFromSvg(svgEl: SVGSVGElement): SceneGraph {
   };
 
   const leaderSegments: RawSegment[] = [];
+  const shapeEls = Array.from(
+    svgEl.querySelectorAll<SVGGraphicsElement>('path, rect, circle, ellipse, polygon, polyline, line')
+  );
+  const leaderSet = new Set<number>();
 
-  svgEl.querySelectorAll<SVGLineElement>('line').forEach((line) => {
-    leaderSegments.push({
-      p1: toStage(
-        line,
-        Number(line.getAttribute('x1') ?? 0),
-        Number(line.getAttribute('y1') ?? 0)
-      ),
-      p2: toStage(
-        line,
-        Number(line.getAttribute('x2') ?? 0),
-        Number(line.getAttribute('y2') ?? 0)
-      ),
-    });
+  shapeEls.forEach((geom, idx) => {
+    const tag = geom.tagName.toLowerCase();
+    if (tag === 'line') {
+      leaderSet.add(idx);
+      leaderSegments.push({
+        elementIndex: idx,
+        p1: toStage(
+          geom,
+          Number(geom.getAttribute('x1') ?? 0),
+          Number(geom.getAttribute('y1') ?? 0)
+        ),
+        p2: toStage(
+          geom,
+          Number(geom.getAttribute('x2') ?? 0),
+          Number(geom.getAttribute('y2') ?? 0)
+        ),
+      });
+      return;
+    }
+
+    if (tag === 'path' || tag === 'polyline') {
+      const dAttr = geom.getAttribute('d') ?? '';
+      if (tag === 'path') {
+        const commands = dAttr.match(/[a-zA-Z]/g) ?? [];
+        if (commands.length > 3 || /[zZ]/.test(dAttr)) {
+          return;
+        }
+      }
+      try {
+        const geometryEl = geom as unknown as SVGGeometryElement;
+        const totalLen = geometryEl.getTotalLength();
+        if (!totalLen || totalLen <= 2) {
+          return;
+        }
+        const p0 = geometryEl.getPointAtLength(0);
+        const p1 = geometryEl.getPointAtLength(totalLen);
+        leaderSet.add(idx);
+        leaderSegments.push({
+          elementIndex: idx,
+          p1: toStage(geom, p0.x, p0.y),
+          p2: toStage(geom, p1.x, p1.y),
+        });
+      } catch {
+        // Ignore non-measurable geometry elements.
+      }
+    }
   });
 
-  svgEl.querySelectorAll<SVGGeometryElement>('path, polyline').forEach((geom) => {
-    const tag = geom.tagName.toLowerCase();
-    const dAttr = geom.getAttribute('d') ?? '';
-    if (tag === 'path') {
-      const commands = dAttr.match(/[a-zA-Z]/g) ?? [];
-      if (commands.length > 3 || /[zZ]/.test(dAttr)) {
-        return;
-      }
-    }
-    try {
-      const totalLen = geom.getTotalLength();
-      if (!totalLen || totalLen <= 2) {
-        return;
-      }
-      const p0 = geom.getPointAtLength(0);
-      const p1 = geom.getPointAtLength(totalLen);
-      leaderSegments.push({
-        p1: toStage(geom, p0.x, p0.y),
-        p2: toStage(geom, p1.x, p1.y),
-      });
-    } catch {
-      // Ignore non-measurable geometry elements.
-    }
+  const shapeBoxes: ShapeBox[] = shapeEls.map((el, index) => {
+    const r = el.getBoundingClientRect();
+    return {
+      index,
+      tag: el.tagName.toLowerCase(),
+      x: r.left - stageRect.left,
+      y: r.top - stageRect.top,
+      w: r.width,
+      h: r.height,
+      isLeader: leaderSet.has(index),
+    };
   });
 
   return buildSceneGraphFromGeometry({
@@ -266,6 +307,7 @@ export function extractSceneGraphFromSvg(svgEl: SVGSVGElement): SceneGraph {
     stageHeight: stageRect.height,
     textBoxes,
     leaderSegments,
+    shapeBoxes,
   });
 }
 

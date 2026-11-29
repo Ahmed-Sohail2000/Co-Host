@@ -45,14 +45,13 @@ import type {
   YouTubeChatResponse,
 } from '../types/cohost';
 import { logFunctionCall } from '../utils/logger';
+import { drawWithF13Client } from './f13Client';
 import {
   checkServerConnection,
-  drawWithF13,
   fetchStats,
   postAnalyticsEvent,
   searchTavily,
 } from './localServerClient';
-import { sanitizeSvgString } from './svgSanitizer';
 
 export type StatsSourceKind = 'clickhouse' | 'local-server' | 'memory';
 
@@ -155,9 +154,8 @@ export async function fetchPartnerStatus(
 
 /**
  * Generate a labelled F13 Espresso SVG (plus optional 1:1 raster PNG when
- * `photo: true`) using the server-side F13 Espresso Cloud proxy first
- * (`POST /api/partners/f13/draw`), seamlessly falling back to the seller's
- * local server (`POST <baseUrl>/api/draw`) when `ESPRESSO_API_KEY` is unset.
+ * `photo: true`) via the unified `f13Client` gateway (`/api/partners/f13/draw`
+ * with retry handling and safe custom-proxy fallback).
  *
  * @param localServerBaseUrl - Normalized local Co-Host server URL.
  * @param options - F13 draw options (text, optional imageDataUrl, labels, 55-lang code, photo).
@@ -169,84 +167,7 @@ export async function drawWithF13CloudOrLocal(
   options: F13DrawOptions,
   onTickSeconds?: (elapsedSec: number) => void
 ): Promise<F13DrawResponse> {
-  logFunctionCall('drawWithF13CloudOrLocal', {
-    language: options.language ?? 'en',
-    labels: options.labels !== false,
-    photo: Boolean(options.photo),
-    hasImage: Boolean(options.imageDataUrl),
-  });
-
-  const startedAt = Date.now();
-  const tickTimer = onTickSeconds
-    ? window.setInterval(() => {
-        onTickSeconds(Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
-      }, 500)
-    : null;
-
-  try {
-    try {
-      const res = await fetchPartnerEndpoint(
-        '/api/partners/f13/draw',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(options),
-        },
-        APP_CONFIG.f13Espresso.timeoutMs
-      );
-      const data = (await res.json().catch(() => ({}))) as Partial<F13DrawResponse> & {
-        configured?: boolean;
-        error?: string;
-      };
-      if (res.ok && data.svg) {
-        return {
-          svg: sanitizeSvgString(data.svg),
-          photoDataUrl: data.photoDataUrl ?? null,
-          photoWidth: data.photoWidth ?? null,
-          photoHeight: data.photoHeight ?? null,
-          seconds: data.seconds ?? Number(((Date.now() - startedAt) / 1000).toFixed(1)),
-          source: 'f13-cloud',
-          language: data.language || options.language || 'en',
-        };
-      }
-      if (data.configured === true && data.error) {
-        throw new Error(data.error);
-      }
-    } catch (cloudErr) {
-      // Only fall back to local :8013 when ESPRESSO_API_KEY is not configured on the server.
-      if (cloudErr instanceof Error && !/not configured/i.test(cloudErr.message)) {
-        // Check if local server is reachable before rethrowing cloud error.
-        const probe = await checkServerConnection(localServerBaseUrl);
-        if (!probe.reachable) {
-          throw cloudErr;
-        }
-      }
-    }
-
-    const local = await drawWithF13(
-      localServerBaseUrl,
-      {
-        request: options.request,
-        labels: options.labels !== false,
-        language: (options.language || 'en') as SupportedLang,
-        image: options.imageDataUrl,
-      },
-      undefined
-    );
-
-    return {
-      svg: local.svg,
-      photoDataUrl: null,
-      seconds: local.seconds,
-      source: 'local-server',
-      language: options.language || 'en',
-      cacheId: local.cacheId,
-    };
-  } finally {
-    if (tickTimer !== null) {
-      window.clearInterval(tickTimer);
-    }
-  }
+  return drawWithF13Client(localServerBaseUrl, options, onTickSeconds);
 }
 
 /**

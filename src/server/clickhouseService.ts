@@ -21,6 +21,7 @@
  * - Powering the 3-second polling seller Dashboard with zero browser secrets.
  */
 
+import crypto from 'node:crypto';
 import type {
   AnalyticsEventPayload,
   ClickHouseColumn,
@@ -48,10 +49,32 @@ export interface CleanClickHouseEvent {
 
 const VALID_KINDS: readonly EventKind[] = [
   'question',
-  'highlight',
+  'point',
+  'answer',
   'blocked',
+  'redraw',
+  'voice_draw',
+  'highlight',
   'audio_description',
 ];
+
+/**
+ * Deterministically SHA-256 hash a viewer handle on the server before storing
+ * in ClickHouse so raw viewer PII never lands in analytics tables.
+ * Preserves internal host/system tags (`host`, `system`, empty string) cleanly.
+ *
+ * @param rawViewer - Raw viewer handle or empty string.
+ * @returns Hashed handle (`v_<12hex>`) or system token.
+ */
+export function hashViewerName(rawViewer: string): string {
+  const cleaned = String(rawViewer ?? '').trim();
+  if (!cleaned) return '';
+  if (cleaned === 'host' || cleaned === 'system' || /^v_[0-9a-f]{12}$/.test(cleaned)) {
+    return cleaned;
+  }
+  const digest = crypto.createHash('sha256').update(cleaned.toLowerCase()).digest('hex');
+  return `v_${digest.slice(0, 12)}`;
+}
 
 const CREATE_TABLE_QUERY =
   'CREATE TABLE IF NOT EXISTS cohost_events (' +
@@ -175,7 +198,7 @@ export function cleanAnalyticsEvent(raw: Partial<AnalyticsEventPayload>): CleanC
     label_id: cleanStr(raw.label_id, 100),
     label: cleanStr(raw.label, 200),
     kind,
-    viewer: cleanStr(raw.viewer, 60),
+    viewer: hashViewerName(cleanStr(raw.viewer, 60)),
     language: cleanStr(raw.language || 'en', 16),
     blocked: raw.blocked || kind === 'blocked' ? 1 : 0,
   };
@@ -249,6 +272,25 @@ async function ensureInventoryTable(): Promise<void> {
   logFunctionCall('ensureInventoryTable');
   await queryClickHouse(CREATE_INVENTORY_TABLE_QUERY);
   inventoryTableEnsured = true;
+}
+
+/**
+ * Run on Express startup to create `cohost_events` and `cohost_products` in
+ * ClickHouse Cloud whenever credentials are configured. Safe no-op if unset.
+ */
+export async function initClickHouseOnStartup(): Promise<void> {
+  if (!isClickHouseConfigured()) {
+    return;
+  }
+  logFunctionCall('initClickHouseOnStartup');
+  try {
+    await Promise.all([ensureClickHouseTable(), ensureInventoryTable()]);
+  } catch (err) {
+    console.warn(
+      '[CoHost] ClickHouse startup table init deferred:',
+      err instanceof Error ? err.message : 'unknown error'
+    );
+  }
 }
 
 /**
@@ -537,37 +579,53 @@ const DEFAULT_SCHEMA_COLUMNS: readonly ClickHouseColumn[] = [
   { name: 'product_id', type: 'String', comment: 'Catalog product ID' },
   { name: 'label_id', type: 'String', comment: 'SVG scene label ID' },
   { name: 'label', type: 'String', comment: 'Exact F13 SVG label' },
-  { name: 'kind', type: 'LowCardinality(String)', comment: 'question | highlight | blocked | audio_description' },
-  { name: 'viewer', type: 'String', comment: 'Viewer handle or host' },
+  {
+    name: 'kind',
+    type: 'LowCardinality(String)',
+    comment: 'question | point | answer | blocked | redraw | voice_draw',
+  },
+  { name: 'viewer', type: 'String', comment: 'SHA-256 hashed viewer handle' },
   { name: 'language', type: 'LowCardinality(String)', comment: 'ISO-639-1 code' },
   { name: 'blocked', type: 'UInt8', comment: '1 if blocked by Aikido guard' },
 ];
 
 /**
  * Retrieve the live ClickHouse database structure (`DESCRIBE TABLE cohost_events`),
- * event-kind totals, and the latest 12 streaming rows for the redesigned visual
- * Analytics dashboard. Falls back seamlessly to schema metadata + memory buffer.
+ * event-kind totals, events/min, per-product question totals, and the latest 12
+ * streaming rows for the Dashboard. Falls back honestly to memory buffer when unconfigured.
  *
  * @returns `ClickHouseOverview` snapshot.
  */
 export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
   logFunctionCall('fetchClickHouseOverview');
+  const lastQueryAt = new Date().toISOString();
 
   const emptyCounts: Record<EventKind, number> = {
     question: 0,
-    highlight: 0,
+    point: 0,
+    answer: 0,
     blocked: 0,
+    redraw: 0,
+    voice_draw: 0,
+    highlight: 0,
     audio_description: 0,
   };
 
   if (isClickHouseConfigured()) {
     try {
       await ensureClickHouseTable();
-      const [descRaw, countsRaw, recentRaw] = await Promise.all([
+      const fiveMinAgo = Date.now() - 5 * 60 * 1000;
+      const [descRaw, countsRaw, recentRaw, byProdRaw, recentRateRaw] = await Promise.all([
         queryClickHouse('DESCRIBE TABLE cohost_events FORMAT JSON'),
         queryClickHouse('SELECT kind, count() AS n FROM cohost_events GROUP BY kind FORMAT JSON'),
         queryClickHouse(
           'SELECT ts, product_id, label, kind, viewer, language, blocked FROM cohost_events ORDER BY ts DESC LIMIT 12 FORMAT JSON'
+        ),
+        queryClickHouse(
+          "SELECT product_id, count() AS n FROM cohost_events WHERE kind = 'question' GROUP BY product_id FORMAT JSON"
+        ),
+        queryClickHouse(
+          `SELECT count() AS n FROM cohost_events WHERE ts >= ${fiveMinAgo} FORMAT JSON`
         ),
       ]);
 
@@ -580,6 +638,12 @@ export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
       const recentParsed = JSON.parse(recentRaw) as {
         data?: Array<Partial<ClickHouseRecentEvent>>;
       };
+      const byProdParsed = JSON.parse(byProdRaw) as {
+        data?: Array<{ product_id?: string; n?: number | string }>;
+      };
+      const recentRateParsed = JSON.parse(recentRateRaw) as {
+        data?: Array<{ n?: number | string }>;
+      };
 
       const kindCounts: Record<EventKind, number> = { ...emptyCounts };
       let totalRows = 0;
@@ -591,6 +655,16 @@ export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
           kindCounts[k] = n;
         }
       }
+
+      const questionsByProduct: Record<string, number> = {};
+      for (const row of byProdParsed.data ?? []) {
+        if (row.product_id) {
+          questionsByProduct[row.product_id] = Number(row.n ?? 0);
+        }
+      }
+
+      const last5mCount = Number(recentRateParsed.data?.[0]?.n ?? 0);
+      const eventsPerMinute = Number((last5mCount / 5).toFixed(1));
 
       const columns: ClickHouseColumn[] =
         Array.isArray(descParsed.data) && descParsed.data.length > 0
@@ -617,11 +691,15 @@ export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
       const inventory = await fetchClickHouseInventory();
 
       return {
+        configured: true,
         source: 'clickhouse',
         tableName: 'cohost_events',
         engine: 'MergeTree',
         orderBy: '(product_id, ts)',
         totalRows,
+        eventsPerMinute,
+        questionsByProduct,
+        lastQueryAt,
         columns,
         kindCounts,
         recentEvents,
@@ -636,16 +714,30 @@ export async function fetchClickHouseOverview(): Promise<ClickHouseOverview> {
   }
 
   const kindCounts: Record<EventKind, number> = { ...emptyCounts };
+  const questionsByProduct: Record<string, number> = {};
+  const fiveMinAgo = Date.now() - 5 * 60 * 1000;
+  let last5mCount = 0;
+
   for (const ev of memoryEvents) {
     kindCounts[ev.kind] = (kindCounts[ev.kind] ?? 0) + 1;
+    if (ev.kind === 'question' && ev.product_id) {
+      questionsByProduct[ev.product_id] = (questionsByProduct[ev.product_id] ?? 0) + 1;
+    }
+    if (ev.ts >= fiveMinAgo) {
+      last5mCount += 1;
+    }
   }
 
   return {
+    configured: isClickHouseConfigured(),
     source: 'memory',
     tableName: 'cohost_events',
     engine: 'MergeTree',
     orderBy: '(product_id, ts)',
     totalRows: memoryEvents.length,
+    eventsPerMinute: Number((last5mCount / 5).toFixed(1)),
+    questionsByProduct,
+    lastQueryAt,
     columns: [...DEFAULT_SCHEMA_COLUMNS],
     kindCounts,
     recentEvents: [...memoryEvents]

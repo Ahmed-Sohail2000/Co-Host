@@ -31,7 +31,15 @@ export type ActiveScreen = 'live' | 'products' | 'dashboard' | 'credits';
 
 export type ChatIntent = 'question' | 'buy' | 'chatter' | 'attack';
 
-export type EventKind = 'question' | 'highlight' | 'blocked' | 'audio_description';
+export type EventKind =
+  | 'question'
+  | 'point'
+  | 'answer'
+  | 'blocked'
+  | 'redraw'
+  | 'voice_draw'
+  | 'highlight'
+  | 'audio_description';
 
 export type ChatPlatform = 'whatnot' | 'youtube' | 'instagram' | 'manual';
 
@@ -48,6 +56,17 @@ export type AutoCohostLevel = 'off' | 'assist' | 'auto';
 export type StageAspect = 'vertical' | 'landscape';
 
 export type ProductDrawStatus = 'ready' | 'drawing' | 'failed' | 'none';
+
+export type CameraResolutionId = '1280x720' | '1920x1080' | '640x480';
+
+export interface AikidoManualReport {
+  lastScan: string;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  scanDuration: string;
+}
 
 export interface Product {
   id: string;
@@ -67,6 +86,8 @@ export interface Product {
   /** Cached F13 drawing ID from local server (`GET /api/cache/{id}`). */
   svgId?: string;
   drawStatus?: ProductDrawStatus;
+  /** Epoch milliseconds of the most recent F13 draw or redraw. */
+  lastDrawnAt?: number;
   /** Supports quick 6 UI languages plus any of the 55 F13 Espresso language codes. */
   svgs: Record<string, string | undefined>;
 }
@@ -86,9 +107,10 @@ export interface F13DrawResponse {
   photoWidth?: number | null;
   photoHeight?: number | null;
   seconds: number;
-  source: 'f13-cloud' | 'local-server';
+  source: 'f13-cloud' | 'local-server' | 'local-fallback';
   language: string;
   cacheId?: string;
+  fallbackReason?: string;
 }
 
 export interface CuratedF13PromptResult {
@@ -129,6 +151,8 @@ export interface CoHostSettings {
   f13PhotoMode?: boolean;
   f13AnimateBuild?: boolean;
   f13GeminiCurator?: boolean;
+  cameraResolution?: CameraResolutionId;
+  aikidoManual?: AikidoManualReport | null;
 }
 
 export interface BoundingBoxPct {
@@ -143,6 +167,13 @@ export interface PointPct {
   y: number;
 }
 
+export interface PartOffset {
+  /** Horizontal offset in SVG viewBox units. */
+  dx: number;
+  /** Vertical offset in SVG viewBox units. */
+  dy: number;
+}
+
 export interface SceneLabel {
   id: string;
   text: string;
@@ -153,6 +184,10 @@ export interface SceneLabel {
   isTitle: boolean;
   isNumber: boolean;
   textElementIndices: number[];
+  /** Indices of SVG `<line>` / leader geometry elements belonging to this label. */
+  leaderElementIndices?: number[];
+  /** Indices of SVG shape elements (`path`, `rect`, `circle`, `ellipse`, `polygon`) bound to this part. */
+  shapeElementIndices?: number[];
 }
 
 export interface SceneGraph {
@@ -190,10 +225,12 @@ export interface OverlayPinnedChat {
 export type OverlayViewMode = 'flat' | 'tilt' | 'explode';
 
 export interface OverlayViewConfig {
-  /** Card horizontal position as % of 1920x1080 canvas (optional). */
+  /** Card horizontal position as % of frame (0–100). */
   x?: number;
-  /** Card vertical position as % of 1920x1080 canvas (optional). */
+  /** Card vertical position as % of frame (0–100). */
   y?: number;
+  /** Card width as % of frame (optional). */
+  widthPct?: number;
   /** Overlay scale factor 0.4–1.8. */
   scale: number;
   /** 3D presentation mode: Flat (crisp text), Tilt, or Explode depth planes. */
@@ -206,6 +243,12 @@ export interface OverlayViewConfig {
   theme: 'dark' | 'light';
   /** Monotonic counter incremented to replay the animated SVG build. */
   build: number;
+  /** Detached part offsets keyed by label ID (in SVG viewBox units) synced to OBS. */
+  parts?: Record<string, PartOffset>;
+  /** Independent label pill offsets keyed by label ID (in SVG viewBox units). */
+  labelOffsets?: Record<string, PartOffset>;
+  /** Lower-third dock position ('bottom' or 'top'). */
+  lowerThirdPos?: 'bottom' | 'top';
 }
 
 export interface OverlayStatePayload {
@@ -454,11 +497,15 @@ export interface ClickHouseRecentEvent {
 }
 
 export interface ClickHouseOverview {
+  configured?: boolean;
   source: 'clickhouse' | 'memory';
   tableName: string;
   engine: string;
   orderBy: string;
   totalRows: number;
+  eventsPerMinute?: number;
+  questionsByProduct?: Record<string, number>;
+  lastQueryAt?: string;
   columns: ClickHouseColumn[];
   kindCounts: Record<EventKind, number>;
   recentEvents: ClickHouseRecentEvent[];
@@ -523,6 +570,7 @@ export interface YouTubeChatResponse {
   configured: boolean;
   pollingIntervalMillis: number;
   nextPageToken: string | null;
+  concurrentViewers?: number | null;
   messages: Array<{
     id: string;
     user: string;

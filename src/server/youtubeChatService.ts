@@ -42,17 +42,17 @@ interface YouTubeMessageItem {
  * @param videoIdOrUrl - Video ID or URL.
  * @returns Active live chat ID string or `null`.
  */
-async function resolveLiveChatIdFromVideo(
+async function resolveLiveVideoDetails(
   apiKey: string,
   videoIdOrUrl: string
-): Promise<string | null> {
+): Promise<{ liveChatId: string | null; concurrentViewers: number | null }> {
   let videoId = videoIdOrUrl.trim();
   const urlMatch = videoId.match(/(?:v=|youtu\.be\/|live\/)([A-Za-z0-9_-]{11})/);
   if (urlMatch) {
     videoId = urlMatch[1];
   }
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-    return null;
+    return { liveChatId: null, concurrentViewers: null };
   }
 
   const endpoint = `https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=${encodeURIComponent(
@@ -64,16 +64,26 @@ async function resolveLiveChatIdFromVideo(
     throw new Error(`YouTube videos.list returned HTTP ${res.status}`);
   }
   const data = (await res.json()) as {
-    items?: Array<{ liveStreamingDetails?: { activeLiveChatId?: string } }>;
+    items?: Array<{
+      liveStreamingDetails?: {
+        activeLiveChatId?: string;
+        concurrentViewers?: string;
+      };
+    }>;
   };
-  return data.items?.[0]?.liveStreamingDetails?.activeLiveChatId ?? null;
+  const details = data.items?.[0]?.liveStreamingDetails;
+  const parsedViewers = details?.concurrentViewers ? Number(details.concurrentViewers) : NaN;
+  return {
+    liveChatId: details?.activeLiveChatId ?? null,
+    concurrentViewers: Number.isFinite(parsedViewers) ? parsedViewers : null,
+  };
 }
 
 /**
  * Poll YouTube Live Chat messages server-side using `process.env.YOUTUBE_API_KEY`.
  *
  * @param params - Either `liveChatId` or `videoId`, plus optional `pageToken`.
- * @returns Structured `YouTubeChatResponse`.
+ * @returns Structured `YouTubeChatResponse` including `concurrentViewers` when `videoId` is given.
  */
 export async function pollYouTubeLiveChat(params: {
   liveChatId?: string;
@@ -93,6 +103,7 @@ export async function pollYouTubeLiveChat(params: {
       configured: false,
       pollingIntervalMillis: APP_CONFIG.chat.defaultYoutubePollMs,
       nextPageToken: null,
+      concurrentViewers: null,
       messages: [],
       error: 'Add YOUTUBE_API_KEY in server secrets to enable YouTube Live Chat.',
     };
@@ -100,18 +111,23 @@ export async function pollYouTubeLiveChat(params: {
 
   try {
     let chatId = (params.liveChatId ?? '').trim();
-    if (!chatId && params.videoId) {
-      const resolved = await resolveLiveChatIdFromVideo(apiKey, params.videoId);
-      if (!resolved) {
-        return {
-          configured: true,
-          pollingIntervalMillis: APP_CONFIG.chat.defaultYoutubePollMs,
-          nextPageToken: null,
-          messages: [],
-          error: 'No active YouTube Live Chat found for that video ID.',
-        };
+    let concurrentViewers: number | null = null;
+    if (params.videoId) {
+      const resolved = await resolveLiveVideoDetails(apiKey, params.videoId);
+      concurrentViewers = resolved.concurrentViewers;
+      if (!chatId) {
+        if (!resolved.liveChatId) {
+          return {
+            configured: true,
+            pollingIntervalMillis: APP_CONFIG.chat.defaultYoutubePollMs,
+            nextPageToken: null,
+            concurrentViewers,
+            messages: [],
+            error: 'No active YouTube Live Chat found for that video ID.',
+          };
+        }
+        chatId = resolved.liveChatId;
       }
-      chatId = resolved;
     }
 
     if (!chatId) {
@@ -119,6 +135,7 @@ export async function pollYouTubeLiveChat(params: {
         configured: true,
         pollingIntervalMillis: APP_CONFIG.chat.defaultYoutubePollMs,
         nextPageToken: null,
+        concurrentViewers: null,
         messages: [],
         error: 'Enter a YouTube Live Video ID or Live Chat ID to start polling.',
       };
@@ -139,6 +156,7 @@ export async function pollYouTubeLiveChat(params: {
         configured: true,
         pollingIntervalMillis: APP_CONFIG.chat.defaultYoutubePollMs,
         nextPageToken: params.pageToken ?? null,
+        concurrentViewers,
         messages: [],
         error: `YouTube Live Chat API returned HTTP ${res.status}.`,
       };
@@ -180,6 +198,7 @@ export async function pollYouTubeLiveChat(params: {
         Number(payload.pollingIntervalMillis) || APP_CONFIG.chat.defaultYoutubePollMs
       ),
       nextPageToken: payload.nextPageToken ?? null,
+      concurrentViewers,
       messages,
     };
   } catch (err) {

@@ -28,6 +28,7 @@ import { AddProductModal, type NewProductInput } from './components/AddProductMo
 import { DashboardScreen } from './components/DashboardScreen';
 import { HotkeysModal } from './components/HotkeysModal';
 import { LiveScreen } from './components/LiveScreen';
+import type { WebRedrawStep } from './components/CoHostColumn';
 import { NavRail } from './components/NavRail';
 import { ProductsScreen } from './components/ProductsScreen';
 import { SecurityScreen } from './components/SecurityScreen';
@@ -85,10 +86,12 @@ import { speakAndWait, stopSpeaking } from './services/voiceService';
 import type {
   ActiveScreen,
   AutoCohostLevel,
+  CameraResolutionId,
   CameraWatchResult,
   ChatDraftAnswer,
   ChatPlatform,
   ChatRole,
+  ChatSourceMode,
   CoHostSettings,
   LiveChatMessage,
   ObsWebSocketStatus,
@@ -189,8 +192,14 @@ export default function App() {
   const [overlayView, setOverlayView] = useState<OverlayViewConfig>(DEFAULT_OVERLAY_VIEW);
   const [photoBlendPct, setPhotoBlendPct] = useState<number>(APP_CONFIG.photoReveal.defaultBlendPct);
   const [zonePreset, setZonePreset] = useState<ProductZonePresetId>('right');
+  const [zonePresetSeq, setZonePresetSeq] = useState(0);
+  const [resetEaseActive, setResetEaseActive] = useState(false);
+  const [detachMode, setDetachMode] = useState(false);
   const [isBroadcastLive, setIsBroadcastLive] = useState(true);
+  const [chatSourceMode, setChatSourceMode] = useState<ChatSourceMode>('demo');
   const [viewerCount, setViewerCount] = useState(142);
+  const [youtubeViewers, setYoutubeViewers] = useState<number | null>(null);
+  const [viewerTrend, setViewerTrend] = useState<'up' | 'down' | 'flat'>('up');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [matchedChatId, setMatchedChatId] = useState<string | null>(null);
   const [drawingElapsedById, setDrawingElapsedById] = useState<Record<string, number>>({});
@@ -201,6 +210,7 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const stageAspect: StageAspect = settings.stageAspect ?? 'vertical';
+  const cameraResolution: CameraResolutionId = settings.cameraResolution ?? '1280x720';
   const autoLevel: AutoCohostLevel = settings.autoLevel ?? 'assist';
   const currentTheme: 'light' | 'dark' = settings.theme === 'light' ? 'light' : 'dark';
   const obsOverlaySourceName =
@@ -241,6 +251,9 @@ export default function App() {
   const [isScrapingTavily, setIsScrapingTavily] = useState(false);
   const [isGeneratingSvgFromScrape, setIsGeneratingSvgFromScrape] = useState(false);
   const [scrapeStageLabel, setScrapeStageLabel] = useState<string | null>(null);
+  const [webRedrawStep] = useState<WebRedrawStep>('idle');
+  const [webRedrawElapsedSec] = useState(0);
+  const [webRedrawSources] = useState<string[]>([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isTourRunning, setIsTourRunning] = useState(false);
   const partnerTagTimerRef = useRef<number | null>(null);
@@ -271,6 +284,7 @@ export default function App() {
     labels: [],
   });
   const captureFrameRef = useRef<(() => string | null) | null>(null);
+  const toggleCameraRef = useRef<(() => void) | null>(null);
   const obsBridgeRef = useRef(new ObsWebSocketBridge());
   const rateLimiterRef = useRef(new ViewerRateLimiter(APP_CONFIG.security.viewerRateLimitMs));
   const cameraTrackerRef = useRef(new CameraCoHostTracker());
@@ -611,16 +625,71 @@ export default function App() {
   const handleResetOverlayView = useCallback(() => {
     setPhotoBlendPct(0);
     setZonePreset('right');
+    setZonePresetSeq((s) => s + 1);
+    setDetachMode(false);
+    setResetEaseActive(true);
+    window.setTimeout(() => setResetEaseActive(false), APP_CONFIG.parts.resetEaseMs + 40);
     setOverlayView((prev) => {
       const next: OverlayViewConfig = {
         ...DEFAULT_OVERLAY_VIEW,
         theme: prev.theme,
         build: prev.build,
+        parts: {},
+        labelOffsets: {},
+        lowerThirdPos: 'bottom',
       };
       void syncOverlay({ view: next, photoBlendPct: 0 });
       return next;
     });
-  }, [syncOverlay]);
+    pushToast({ message: 'View reset', tone: 'info' });
+  }, [syncOverlay, pushToast]);
+
+  const handleToggleDetachSinglePart = useCallback(
+    (label: SceneLabel) => {
+      setOverlayView((prev) => {
+        const curParts = prev.parts ?? {};
+        const existing = curParts[label.id];
+        const nextParts = { ...curParts };
+        if (existing && (Math.abs(existing.dx) > 4 || Math.abs(existing.dy) > 4)) {
+          delete nextParts[label.id];
+        } else {
+          const vx = label.anchor.x - 50;
+          const vy = label.anchor.y - 50;
+          const mag = Math.hypot(vx, vy) || 1;
+          nextParts[label.id] = {
+            dx: Math.round((vx / mag) * 85),
+            dy: Math.round((vy / mag) * 85),
+          };
+        }
+        const next: OverlayViewConfig = { ...prev, parts: nextParts };
+        void syncOverlay({ view: next });
+        return next;
+      });
+    },
+    [syncOverlay]
+  );
+
+  const partQuestionCounts = useMemo<Record<string, number>>(() => {
+    const counts: Record<string, number> = {};
+    const combined = serverStatsRows.length > 0 ? serverStatsRows : localQuestionStats;
+    for (const row of combined) {
+      if (row.product_id === activeProduct.id && row.label) {
+        counts[row.label] = (counts[row.label] ?? 0) + row.n;
+      }
+    }
+    return counts;
+  }, [serverStatsRows, localQuestionStats, activeProduct.id]);
+
+  const displayedViewerCount = useMemo<number | null>(() => {
+    if (chatSourceMode === 'youtube') return youtubeViewers;
+    if (chatSourceMode === 'demo') return viewerCount;
+    return null;
+  }, [chatSourceMode, youtubeViewers, viewerCount]);
+
+  const obsBrowserSourceUrl = useMemo(() => {
+    if (typeof window === 'undefined') return APP_CONFIG.obsBrowserSource.builtInPath;
+    return `${window.location.origin}${APP_CONFIG.obsBrowserSource.builtInPath}?layout=${stageAspect}`;
+  }, [stageAspect]);
 
   const handleReplayAnimateBuild = useCallback(() => {
     setOverlayVisible(true);
@@ -2228,9 +2297,13 @@ export default function App() {
       {/* Full-Width 56px Top Bar */}
       <TopBar
         isBroadcastLive={isBroadcastLive}
-        viewerCount={viewerCount}
+        viewerCount={displayedViewerCount}
+        viewerTrend={viewerTrend}
+        chatSourceMode={chatSourceMode}
         elapsedSec={elapsedSec}
-        obsConnected={obsStatus.connected || localServerReachable}
+        obsWsStatus={obsStatus}
+        obsWsUrl={settings.obsWsUrl ?? APP_CONFIG.obsWebSocket.defaultUrl}
+        obsBrowserSourceUrl={obsBrowserSourceUrl}
         autoLevel={autoLevel}
         theme={currentTheme}
         onToggleBroadcastLive={() => {
@@ -2240,6 +2313,12 @@ export default function App() {
             return next;
           });
         }}
+        onConnectObsWs={(wsUrl, password, sourceName) =>
+          void handleConnectObs(wsUrl, password, sourceName)
+        }
+        onDisconnectObsWs={() => void handleDisconnectObs()}
+        onSwitchObsScene={(scene) => void handleSwitchObsScene(scene)}
+        onCopyObsUrl={handleCopyObsUrl}
         onOpenSetup={() => setIsSetupOpen(true)}
         onChangeAutoLevel={handleChangeAutoLevel}
         onToggleTheme={handleToggleTheme}
@@ -2268,17 +2347,23 @@ export default function App() {
             activeCard={activeCard}
             pinnedChat={pinnedChat}
             partLabels={partLabels}
+            partQuestionCounts={partQuestionCounts}
             theme={currentTheme}
             stageAspect={stageAspect}
             animateBuildKey={animateBuildKey}
             overlayView={overlayView}
             photoBlendPct={photoBlendPct}
             zonePreset={zonePreset}
+            zonePresetSeq={zonePresetSeq}
+            resetEaseActive={resetEaseActive}
+            detachMode={detachMode}
             activePartnerTag={activePartnerTag}
             drawingElapsedById={drawingElapsedById}
+            cameraResolution={cameraResolution}
             chatMessages={chatMessages}
             selectedMessageId={selectedMessageId}
             matchedChatId={matchedChatId}
+            chatSourceMode={chatSourceMode}
             isDemoRunning={isDemoRunning}
             isEvaluatingChat={isEvaluatingChat}
             draft={draft}
@@ -2286,6 +2371,9 @@ export default function App() {
             isScrapingTavily={isScrapingTavily}
             isGeneratingSvgFromScrape={isGeneratingSvgFromScrape}
             scrapeStageLabel={scrapeStageLabel}
+            webRedrawStep={webRedrawStep}
+            webRedrawElapsedSec={webRedrawElapsedSec}
+            webRedrawSources={webRedrawSources}
             isSpeaking={isSpeaking}
             isTourRunning={isTourRunning}
             isSayItListening={isSayItListening}
@@ -2298,7 +2386,20 @@ export default function App() {
             suggestedSwitchProduct={suggestedSwitchProduct}
             autoPinSecondsLeft={autoPinSecondsLeft}
             captureFrameRef={captureFrameRef}
+            toggleCameraRef={toggleCameraRef}
             questionCountsByProduct={questionCountsByProduct}
+            onChangeCameraResolution={(res) =>
+              handleSaveSettings({ ...settings, cameraResolution: res })
+            }
+            onChangeChatSourceMode={setChatSourceMode}
+            onYouTubeViewersUpdate={(count) => {
+              setYoutubeViewers((prev) => {
+                if (prev !== null && count !== null) {
+                  setViewerTrend(count > prev ? 'up' : count < prev ? 'down' : 'flat');
+                }
+                return count;
+              });
+            }}
             onChangeLang={setActiveLang}
             onSelectMessage={handleSelectMessage}
             onQuickAnswerMessage={handleQuickAnswerMessage}
@@ -2311,7 +2412,12 @@ export default function App() {
             onReplayAnimateBuild={handleReplayAnimateBuild}
             onChangePhotoBlend={handleChangePhotoBlend}
             onFlipPhotoBlend={handleFlipPhotoBlend}
-            onSelectZonePreset={setZonePreset}
+            onToggleDetachMode={() => setDetachMode((v) => !v)}
+            onToggleDetachSinglePart={handleToggleDetachSinglePart}
+            onSelectZonePreset={(preset) => {
+              setZonePreset(preset);
+              setZonePresetSeq((s) => s + 1);
+            }}
             onUpdateOverlayView={handleUpdateOverlayView}
             onResetOverlayView={handleResetOverlayView}
             onShowOverlay={handleShowOverlay}
@@ -2320,7 +2426,6 @@ export default function App() {
             onClearPinnedChat={handleClearPinnedChat}
             onSceneGraphExtracted={handleSceneGraphExtracted}
             onTapSvgLabel={(lbl) => void handleTapSvgLabel(lbl)}
-            onCopyObsUrl={handleCopyObsUrl}
             onOpenHotkeys={() => setIsHotkeysOpen(true)}
             onCameraStateChange={(active, label) => {
               setHasActiveCamera(active);

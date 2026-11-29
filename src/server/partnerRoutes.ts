@@ -117,6 +117,35 @@ export function createPartnerRouter(): Router {
   });
 
   /**
+   * GET /api/partners/f13/test
+   * Explicit diagnostic endpoint for the Settings "Test F13" button returning
+   * the exact HTTP status code and actionable error/success message.
+   */
+  router.get('/f13/test', async (_req: Request, res: Response) => {
+    logFunctionCall('GET /api/partners/f13/test');
+    const configured = isF13EspressoConfigured();
+    if (!configured) {
+      res.status(200).json({
+        ok: false,
+        configured: false,
+        httpStatus: 503,
+        detail:
+          'HTTP 503 — ESPRESSO_API_KEY is not set in server environment secrets. Add ESPRESSO_API_KEY or configure a reachable F13 proxy URL.',
+      });
+      return;
+    }
+    const health = await checkF13EspressoHealth();
+    const statusMatch = health.detail.match(/HTTP\s+(\d{3})/i);
+    const httpStatus = health.ok ? 200 : statusMatch ? Number(statusMatch[1]) : 502;
+    res.status(200).json({
+      ok: health.ok,
+      configured: true,
+      httpStatus,
+      detail: health.ok ? `HTTP 200 — ${health.detail}` : health.detail,
+    });
+  });
+
+  /**
    * POST /api/partners/f13/draw
    * Direct server-side F13 Espresso SVG generator (text, reference image,
    * 55 languages, labels:true, and photo:true by default). On HTTP 422

@@ -38,35 +38,35 @@ export interface ProductZonePreset {
   landscape: { leftPct: number; topPct: number; widthPct: number };
 }
 
-/** Four keyboard-snappable F13 product zone presets (`Shift+1..4`) that never obscure the seller's face. */
+/** Four keyboard-snappable F13 product zone presets (`Shift+1..4`: Left, Right, Bottom, Full). */
 export const PRODUCT_ZONE_PRESETS: readonly ProductZonePreset[] = [
   {
-    id: 'right',
-    label: 'Lower Right',
+    id: 'left',
+    label: 'Left',
     hotkey: 'Shift+1',
-    vertical: { leftPct: 37, topPct: 31, widthPct: 60 },
-    landscape: { leftPct: 62, topPct: 10, widthPct: 35 },
+    vertical: { leftPct: 3, topPct: 24, widthPct: 58 },
+    landscape: { leftPct: 3, topPct: 10, widthPct: 36 },
   },
   {
-    id: 'left',
-    label: 'Lower Left',
+    id: 'right',
+    label: 'Right',
     hotkey: 'Shift+2',
-    vertical: { leftPct: 3, topPct: 31, widthPct: 60 },
-    landscape: { leftPct: 3, topPct: 10, widthPct: 35 },
+    vertical: { leftPct: 39, topPct: 24, widthPct: 58 },
+    landscape: { leftPct: 61, topPct: 10, widthPct: 36 },
   },
   {
     id: 'bottom',
-    label: 'Bottom Dock',
+    label: 'Bottom',
     hotkey: 'Shift+3',
     vertical: { leftPct: 15, topPct: 44, widthPct: 70 },
-    landscape: { leftPct: 30, topPct: 42, widthPct: 40 },
+    landscape: { leftPct: 30, topPct: 40, widthPct: 40 },
   },
   {
     id: 'full',
-    label: 'Hero Focus',
+    label: 'Full',
     hotkey: 'Shift+4',
-    vertical: { leftPct: 6, topPct: 14, widthPct: 88 },
-    landscape: { leftPct: 24, topPct: 8, widthPct: 52 },
+    vertical: { leftPct: 6, topPct: 12, widthPct: 88 },
+    landscape: { leftPct: 24, topPct: 7, widthPct: 52 },
   },
 ];
 
@@ -185,6 +185,19 @@ export const APP_CONFIG = {
     preferredWidth: 1280,
     preferredHeight: 720,
     defaultMirror: true,
+    resolutions: [
+      { id: '1280x720', label: '720p HD (1280×720)', width: 1280, height: 720 },
+      { id: '1920x1080', label: '1080p Full HD (1920×1080)', width: 1920, height: 1080 },
+      { id: '640x480', label: '480p Fast (640×480)', width: 640, height: 480 },
+    ] as readonly { id: '1280x720' | '1920x1080' | '640x480'; label: string; width: number; height: number }[],
+  },
+  parts: {
+    attachSnapPx: 24,
+    explodeDistanceUnits: 105,
+    resetEaseMs: 300,
+  },
+  products: {
+    pageSize: 10,
   },
   gemini: {
     /** Frontier Gemini model for prompt curation, 422 rephrasing, guard, Q&A, audio tour & vision. */
@@ -245,6 +258,7 @@ export const APP_CONFIG = {
     autoSendCountdownSec: 3,
     autoPinCountdownSec: 2,
     autoConfidenceThreshold: 0.8,
+    minVisiblePx: 40,
   },
   chat: {
     maxMemoryMessages: 200,
@@ -253,19 +267,22 @@ export const APP_CONFIG = {
   },
   hotkeys: [
     { key: '1 – 9', action: 'Point & speak product part 1–9 (Alt+1–9 pins Show Tray product)' },
-    { key: 'Shift + 1–4', action: 'Snap F13 product zone: Lower-Right, Lower-Left, Bottom, Hero' },
+    { key: 'Shift + 1–4', action: 'Snap F13 drawing: Left, Right, Bottom, Full' },
+    { key: 'C', action: 'Turn seller camera on or off' },
+    { key: 'D', action: 'Toggle Detach parts mode (drag parts off, snap back within 24px)' },
+    { key: 'H', action: 'Hide or show the F13 drawing overlay' },
+    { key: 'B', action: 'Replay animated build (body draws first, then parts fly in)' },
     { key: 'P', action: 'Flip Drawing ↔ Photo reveal (0% ↔ 100%) with labels locked on top' },
     { key: '[ / ]', action: 'Step Drawing ↔ Photo reveal wipe by −10% / +10%' },
-    { key: 'B', action: 'Replay 1.2s stroke build animation + 60ms staggered label pop-in' },
     { key: 'V (hold)', action: 'Say it, see it — speak a spec to draw a fresh F13 overlay' },
     { key: 'Space', action: 'Show or hide the live F13 overlay in OBS' },
     { key: 'Enter', action: 'Show & speak the drafted Co-Host answer on stream' },
-    { key: 'Arrows', action: 'Move product zone 1.5% (Shift + Arrow: 5%)' },
-    { key: '+ / −', action: 'Resize product zone scale (0.4× – 1.8×)' },
+    { key: 'Arrows', action: 'Move F13 drawing 1.5% (Shift + Arrow: 5%)' },
+    { key: '+ / −', action: 'Resize F13 drawing scale (0.4× – 1.8×)' },
     { key: '3', action: 'Cycle 3D view mode: Flat → Tilt → Explode' },
-    { key: 'I J K L', action: 'Rotate 3D Tilt / Explode view in 4° steps' },
+    { key: 'I J K L', action: 'Rotate 3D Tilt / Explode view in 4° steps (or drag on card)' },
     { key: 'T', action: 'Toggle overlay panel theme (Dark / Light)' },
-    { key: 'R', action: 'Reset product zone position, scale, photo wipe & 3D rotation' },
+    { key: 'R', action: 'Reset position, size, rotation, 3D mode, reveal & re-attach all parts' },
     { key: 'Esc', action: 'Hide answer card or close active drawer/modal' },
     { key: '?', action: 'Open or close keyboard shortcuts' },
   ] as readonly { key: string; action: string }[],
@@ -399,29 +416,34 @@ export const APP_CONFIG = {
   ] as readonly PartnerCredit[],
   securityMeasures: [
     {
-      title: 'Strict SVG Sanitization & DOMParser Rendering',
+      title: 'SVG Sanitising (DOMParser)',
       detail:
         'Removes script, foreignObject, iframe, object, embed, anchor tags, inline on* handlers, javascript: URIs, and external href attributes before mounting any F13 SVG in Studio or OBS.',
     },
     {
-      title: 'Text-Only Chat, Answer & OBS Rendering',
+      title: 'textContent-Only Rendering',
       detail:
-        'Renders all viewer messages, handles, AI answers, and OBS overlay cards strictly as text nodes (never innerHTML) and caps chat inputs at 300 characters.',
+        'Renders all viewer messages, handles, AI answers, and OBS overlay cards via textContent/React bindings (never innerHTML).',
     },
     {
-      title: 'Committed Lockfile (SCA) & Per-Viewer Rate Limiting',
+      title: 'Input Caps & Per-Viewer Rate Limits',
       detail:
-        'Ships a complete package-lock.json for Aikido Software Composition Analysis and rate-limits each viewer handle to 1 message every 3 seconds.',
+        'Caps viewer chat at 300 chars, handles at 30 chars, answers at 140 chars / 20 words, and rate-limits each viewer to 1 message per 3 seconds.',
     },
     {
-      title: 'Dual-Layer Prompt-Injection Guard',
+      title: 'Server-Side API Keys Only',
       detail:
-        'Combines deterministic pattern rules with a structured Gemini guard to block price overrides, rule tampering, insults, and untrusted links before answering.',
+        'Keeps Gemini, F13 Espresso, Tavily, Gradium, ClickHouse, and YouTube secrets strictly on the Express server via process.env; OBS WebSocket passwords remain in sessionStorage only.',
     },
     {
-      title: 'Server-Only Key Boundaries',
+      title: 'Content-Security-Policy on /obs/overlay',
       detail:
-        'Reads Gemini, F13 Espresso, Tavily, Gradium, ClickHouse, and YouTube secrets strictly on the Express backend from environment variables; OBS WebSocket passwords stay strictly in sessionStorage.',
+        'Serves a strict Content-Security-Policy header on the OBS Browser Source endpoint blocking external framing, plugins, and unauthorized connections.',
+    },
+    {
+      title: 'Hashed Viewer Names in Analytics',
+      detail:
+        'SHA-256 hashes viewer handles on the server (v_<12hex>) before inserting into ClickHouse cohost_events and masks viewer names in logs.',
     },
   ] as readonly { title: string; detail: string }[],
 } as const;

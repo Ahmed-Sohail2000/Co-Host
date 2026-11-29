@@ -66,8 +66,12 @@ interface DashboardScreenProps {
 
 const KIND_STYLE: Record<EventKind, { label: string; color: string }> = {
   question: { label: 'Questions', color: '#0D9488' },
+  point: { label: 'Part Points', color: '#14B8A6' },
+  answer: { label: 'Answers', color: '#10B981' },
   highlight: { label: 'Highlights', color: '#D97706' },
   audio_description: { label: 'Audio Tours', color: '#0284C7' },
+  redraw: { label: 'Redraws', color: '#6366F1' },
+  voice_draw: { label: 'Voice Draws', color: '#8B5CF6' },
   blocked: { label: 'Blocked', color: '#E11D48' },
 };
 
@@ -243,16 +247,24 @@ export function DashboardScreen({
     }
     return {
       question: sessionCounters.questions,
+      point: 0,
+      answer: 0,
       highlight: sessionCounters.highlights,
       blocked: sessionCounters.blocked,
+      redraw: 0,
+      voice_draw: 0,
       audio_description: sessionCounters.audioDescriptions,
     };
   }, [overview, sessionCounters]);
 
   const totalEvents =
     combinedKindCounts.question +
+    combinedKindCounts.point +
+    combinedKindCounts.answer +
     combinedKindCounts.highlight +
     combinedKindCounts.blocked +
+    combinedKindCounts.redraw +
+    combinedKindCounts.voice_draw +
     combinedKindCounts.audio_description;
 
   const displayedInventory = useMemo(() => {

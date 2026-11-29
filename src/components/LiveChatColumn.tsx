@@ -58,6 +58,9 @@ interface LiveChatColumnProps {
   isDemoRunning: boolean;
   isEvaluating: boolean;
   activeLang: SupportedLang;
+  sourceMode: ChatSourceMode;
+  onChangeSourceMode: (mode: ChatSourceMode) => void;
+  onYouTubeViewersUpdate?: (count: number | null) => void;
   onSelectMessage: (msg: LiveChatMessage) => void;
   onQuickAnswer: (msg: LiveChatMessage) => void;
   onPinChatToStream: (msg: LiveChatMessage) => void;
@@ -116,6 +119,9 @@ export function LiveChatColumn({
   isDemoRunning,
   isEvaluating,
   activeLang,
+  sourceMode,
+  onChangeSourceMode,
+  onYouTubeViewersUpdate,
   onSelectMessage,
   onQuickAnswer,
   onPinChatToStream,
@@ -124,7 +130,6 @@ export function LiveChatColumn({
   onToggleDemo,
   onSendNextDemo,
 }: LiveChatColumnProps) {
-  const [sourceMode, setSourceMode] = useState<ChatSourceMode>('demo');
   const [filter, setFilter] = useState<ChatFilter>('all');
 
   const [pasteUser, setPasteUser] = useState('mila_k');
@@ -192,6 +197,11 @@ export function LiveChatColumn({
         return;
       }
       ytPageTokenRef.current = res.nextPageToken;
+      if (onYouTubeViewersUpdate) {
+        onYouTubeViewersUpdate(
+          typeof res.concurrentViewers === 'number' ? res.concurrentViewers : null
+        );
+      }
       setYtStatus(`Connected · ${(res.pollingIntervalMillis / 1000).toFixed(1)}s poll`);
 
       for (const item of res.messages) {
@@ -272,7 +282,7 @@ export function LiveChatColumn({
                 type="button"
                 data-testid={`chat-source-${mode}`}
                 aria-pressed={sourceMode === mode}
-                onClick={() => setSourceMode(mode)}
+                onClick={() => onChangeSourceMode(mode)}
                 className={`h-6 rounded-[8px] px-2 font-medium capitalize cursor-pointer ${
                   sourceMode === mode
                     ? 'bg-[#14B8A6] font-semibold text-[#0B0D12]'
