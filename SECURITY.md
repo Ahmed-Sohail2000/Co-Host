@@ -10,8 +10,8 @@ We scanned this repository with [Aikido](https://www.aikido.dev) on Sun 29 Nov 2
 | 2 | Potential file inclusion via reading a file | `isSafeId()` + `path.relative` containment for show files | Fixed in #16 |
 | 3 | HTTP request might enable SSRF | Same-origin, http/https-only URL check before fetching card SVGs | Fixed in #16 |
 | 4 | Document write methods can lead to XSS (×2) | DOMPurify (SVG profile) before inserting cards; ids and spec text escaped | Fixed in #16 |
-| 5 | raw-body 2.5.3 in `archive/` | Override to raw-body 4.0.0 (archived code, never run) | Fixed in #16 |
-| 6 | raw-body 3.0.2 in the main app | Not applied: raw-body 4 breaks body-parser 2.4 (`getBody is not a function`, every JSON POST fails). Waiting for an Express update. | Accepted risk |
+| 5 | raw-body 2.5.3 in `archive/` and `archive/ai-studio-app/` | Override to raw-body 4.0.0 (archived code, never run) | Fixed in #16 and #22 |
+| 6 | raw-body 3.0.2 in the main app | Not applied: raw-body 4 breaks body-parser 2.4 (`getBody is not a function`, every JSON POST fails). Not exploitable here: the CVE needs an invalid `limit`, and ours is the constant `"12mb"`. Waiting for a body-parser release that supports raw-body 4. | Accepted risk (Aikido PRs #15, #21 closed) |
 
 Add a screenshot of the scan before and after the fixes to `docs/screenshots/`.
 
