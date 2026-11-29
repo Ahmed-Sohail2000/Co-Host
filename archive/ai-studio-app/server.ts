@@ -20,6 +20,7 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
+import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initClickHouseOnStartup } from './src/server/clickhouseService.ts';
@@ -62,6 +63,8 @@ async function startServer(): Promise<void> {
   const cliPort = readCliArg('port');
   const port = Number(cliPort ?? (isProd ? (process.env.PORT ?? 3000) : 3000));
   const host = readCliArg('host') ?? process.env.HOST ?? '0.0.0.0';
+
+  app.use(helmet());
 
   // Allow up to 12 MB JSON bodies to handle webcam frame captures safely.
   app.use(express.json({ limit: '12mb' }));
