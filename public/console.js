@@ -235,7 +235,7 @@ let lastPreviewCardId = null;
       pushCfg({ x, y });
     } else {
       const dirX = mode.includes("w") ? -1 : 1;
-      const scale = Math.round(Math.max(45, Math.min(160, origScale + dxPct * dirX * 2.6)));
+      const scale = Math.round(Math.max(35, Math.min(340, origScale + dxPct * dirX * 3.57)));
       const patch = { scale };
       if (mode.includes("w")) {
         const wDiff = (28 * (scale - origScale)) / 100;
@@ -244,11 +244,11 @@ let lastPreviewCardId = null;
         patch.x = x;
       }
       if (mode.includes("n")) {
-        const y = Math.round(Math.max(0, Math.min(78, origTop + dyPct)));
+        const y = Math.round(Math.max(0, Math.min(82, origTop + dyPct)));
         proxy.style.top = `${y}%`;
         patch.y = y;
       }
-      proxy.style.width = `${Math.round(28 * (scale / 100))}%`;
+      proxy.style.width = `${(28 * (scale / 100)).toFixed(1)}%`;
       pushCfg(patch);
     }
   });
@@ -261,14 +261,14 @@ let lastPreviewCardId = null;
     if (mode === "move") {
       pushCfg({
         x: Math.round(Math.max(0, Math.min(82, origLeft + dxPct))),
-        y: Math.round(Math.max(0, Math.min(78, origTop + dyPct))),
+        y: Math.round(Math.max(0, Math.min(82, origTop + dyPct))),
       }, true);
     } else {
       const dirX = mode.includes("w") ? -1 : 1;
-      const scale = Math.round(Math.max(45, Math.min(160, origScale + dxPct * dirX * 2.6)));
+      const scale = Math.round(Math.max(35, Math.min(340, origScale + dxPct * dirX * 3.57)));
       const patch = { scale };
       if (mode.includes("w")) patch.x = Math.round(Math.max(0, Math.min(82, origLeft - (28 * (scale - origScale)) / 100)));
-      if (mode.includes("n")) patch.y = Math.round(Math.max(0, Math.min(78, origTop + dyPct)));
+      if (mode.includes("n")) patch.y = Math.round(Math.max(0, Math.min(82, origTop + dyPct)));
       pushCfg(patch, true);
     }
     mode = null;
@@ -671,6 +671,43 @@ function renderLibrary() {
   });
 }
 
+function renderObsSpecProxy(spec) {
+  const el = $("obsSpecProxy");
+  if (!el) return;
+  if (!spec) {
+    el.hidden = true;
+    el.style.display = "none";
+    el.innerHTML = "";
+    return;
+  }
+  const pills = [];
+  if (spec.state) {
+    pills.push(`<div class="obs-spec-pill ${spec.state === "New" ? "good" : "warn"}"><span class="obs-spec-k">STATE</span><span>${escapeHtml(spec.state)}</span></div>`);
+  }
+  if (spec.grade) {
+    pills.push(`<div class="obs-spec-pill accent"><span class="obs-spec-k">GRADE</span><span>${escapeHtml(spec.grade)}</span></div>`);
+  }
+  if (spec.packaging) {
+    pills.push(`<div class="obs-spec-pill"><span class="obs-spec-k">BOX</span><span>${escapeHtml(spec.packaging)}</span></div>`);
+  }
+  for (const f of spec.flaws || []) {
+    const isClean = /clean/i.test(f);
+    pills.push(`<div class="obs-spec-pill ${isClean ? "good" : "flaw"}"><span class="obs-spec-k">${isClean ? "CHECK" : "⚠ FLAW"}</span><span>${escapeHtml(f)}</span></div>`);
+  }
+  if (spec.flawNote) {
+    pills.push(`<div class="obs-spec-pill warn"><span class="obs-spec-k">NOTE</span><span>${escapeHtml(spec.flawNote)}</span></div>`);
+  }
+  if (!pills.length) {
+    el.hidden = true;
+    el.style.display = "none";
+    el.innerHTML = "";
+    return;
+  }
+  el.innerHTML = pills.join("");
+  el.hidden = false;
+  el.style.display = "flex";
+}
+
 async function renderLive() {
   renderProductList("liveRunList");
   const { product, card, facts } = getCurrentProductAndCard();
@@ -694,9 +731,11 @@ async function renderLive() {
   const capEl = $("liveCaptionPreview");
 
   if (!isMonitorDragging) {
+    const wPct = 28 * ((cfg.scale ?? 100) / 100);
     proxy.style.left = `${cfg.x ?? 60}%`;
     proxy.style.top = `${cfg.y ?? 6}%`;
-    proxy.style.width = `${Math.round(28 * ((cfg.scale ?? 100) / 100))}%`;
+    proxy.style.width = `${wPct.toFixed(1)}%`;
+    $("obsSpecProxy")?.classList.toggle("spec-inside", (cfg.x ?? 60) + wPct > 74);
   }
   proxy.classList.toggle("sticker", Boolean(cfg.sticker));
 
@@ -716,10 +755,12 @@ async function renderLive() {
     const cap = onAir.caption || (onAir.highlight ? `Highlighting: ${onAir.highlight}` : "");
     capEl.textContent = cap;
     capEl.hidden = !cap;
+    renderObsSpecProxy(onAir.spec || null);
   } else {
     lastPreviewCardId = null;
     proxy.hidden = true;
     capEl.hidden = true;
+    renderObsSpecProxy(null);
   }
 
   // Dynamic Live Condition Bar — 4 clearly separated rows (State / Grade / Box / Flaws)
