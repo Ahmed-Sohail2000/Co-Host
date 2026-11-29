@@ -1,0 +1,150 @@
+/**
+ * Server-Side Partner API Router for Co-Host (Tavily, ClickHouse, Gradium, Health)
+ *
+ * Feature Overview:
+ * Exposes same-origin Express routes under `/api/partners/*` so AI Studio
+ * secrets (`GEMINI_API_KEY`, `TAVILY_API_KEY`, `GRADIUM_API_KEY`,
+ * `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`) are used
+ * exclusively on the server and NEVER sent to the browser:
+ * - `GET  /api/partners/status` — Harmless live test calls for Gemini, Tavily,
+ *   Gradium, and ClickHouse for the Settings partner status row.
+ * - `GET  /api/partners/search?q=...` — Server-side Tavily web search.
+ * - `POST /api/partners/event` — Server-side ClickHouse event ingestion.
+ * - `GET  /api/partners/stats` — Server-side ClickHouse stats (`docs/CLICKHOUSE.md`).
+ * - `POST /api/partners/tts` — Server-side `gradiumTTS(text, lang)` endpoint.
+ *
+ * Use Cases:
+ * - Running Tavily, ClickHouse, and Gradium directly from AI Studio secrets
+ *   while keeping zero credentials in client bundles.
+ * - Providing one-click live health checks in Settings.
+ */
+
+import express, { type Request, type Response, type Router } from 'express';
+import { APP_CONFIG } from '../config/appConfig';
+import { cleanText } from '../services/chatSecurity';
+import type { PartnerHealthItem, SupportedLang } from '../types/cohost';
+import { logFunctionCall } from '../utils/logger';
+import {
+  checkClickHouseHealth,
+  fetchClickHouseStats,
+  insertClickHouseEvent,
+} from './clickhouseService';
+import { getGeminiClient } from './geminiClient';
+import { checkGradiumHealth, gradiumTTS } from './gradiumTts';
+import { checkTavilyHealth, searchTavilyServer } from './tavilyService';
+
+/**
+ * Run a harmless metadata check against the configured Gemini model to confirm
+ * `GEMINI_API_KEY` is present and valid without exposing the key value.
+ *
+ * @returns `PartnerHealthItem` for Gemini.
+ */
+async function checkGeminiHealth(): Promise<PartnerHealthItem> {
+  logFunctionCall('checkGeminiHealth');
+  try {
+    const ai = getGeminiClient();
+    await ai.models.get({ model: APP_CONFIG.gemini.model });
+    return {
+      ok: true,
+      mode: APP_CONFIG.gemini.model,
+      detail: `Connected (${APP_CONFIG.gemini.model}).`,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gemini check failed';
+    return {
+      ok: false,
+      mode: 'unavailable',
+      detail: msg.slice(0, 140),
+    };
+  }
+}
+
+/**
+ * Build and return the Express router for `/api/partners/*`.
+ *
+ * @returns Configured Express Router.
+ */
+export function createPartnerRouter(): Router {
+  logFunctionCall('createPartnerRouter');
+  const router = express.Router();
+
+  /**
+   * GET /api/partners/status
+   * Runs harmless test calls for Gemini, Tavily, Gradium, and ClickHouse.
+   */
+  router.get('/status', async (_req: Request, res: Response) => {
+    logFunctionCall('GET /api/partners/status');
+    const [gemini, tavily, gradium, clickhouse] = await Promise.all([
+      checkGeminiHealth(),
+      checkTavilyHealth(),
+      checkGradiumHealth(),
+      checkClickHouseHealth(),
+    ]);
+
+    res.json({ gemini, tavily, gradium, clickhouse });
+  });
+
+  /**
+   * GET /api/partners/search?q=...
+   * Server-side Tavily web search using `process.env.TAVILY_API_KEY`.
+   */
+  router.get('/search', async (req: Request, res: Response) => {
+    const q = cleanText(req.query.q, 400);
+    logFunctionCall('GET /api/partners/search', { queryLength: q.length });
+    const out = await searchTavilyServer(q, 5);
+    res.json(out);
+  });
+
+  /**
+   * POST /api/partners/event
+   * Server-side ClickHouse event insert (or in-memory store if unconfigured).
+   */
+  router.post('/event', async (req: Request, res: Response) => {
+    logFunctionCall('POST /api/partners/event', {
+      kind: req.body?.kind ?? 'question',
+      product_id: req.body?.product_id ?? '',
+    });
+    const out = await insertClickHouseEvent(req.body ?? {});
+    res.json(out);
+  });
+
+  /**
+   * GET /api/partners/stats
+   * Server-side ClickHouse stats (`docs/CLICKHOUSE.md` query) or memory fallback.
+   */
+  router.get('/stats', async (_req: Request, res: Response) => {
+    logFunctionCall('GET /api/partners/stats');
+    const out = await fetchClickHouseStats();
+    res.json(out);
+  });
+
+  /**
+   * POST /api/partners/tts
+   * Server-side Gradium TTS wrapper; returns audio bytes when wired, or 501
+   * until Gradium workshop docs are supplied so browser speechSynthesis runs.
+   */
+  router.post('/tts', async (req: Request, res: Response) => {
+    const text = cleanText(req.body?.text, 500);
+    const lang = (cleanText(req.body?.lang, 8) || 'en') as SupportedLang;
+    logFunctionCall('POST /api/partners/tts', { textLength: text.length, lang });
+
+    if (!text) {
+      res.status(400).json({ error: 'text is required.' });
+      return;
+    }
+
+    const result = await gradiumTTS(text, lang);
+    if (result.ok && result.audioBuffer) {
+      res.setHeader('Content-Type', result.contentType || 'audio/wav');
+      res.send(result.audioBuffer);
+      return;
+    }
+
+    res.status(501).json({
+      error: result.reason || 'Gradium TTS not wired yet.',
+      configured: result.configured,
+    });
+  });
+
+  return router;
+}

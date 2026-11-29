@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Co-host — Live Shopping AI Co-host</title>
+  <link rel="stylesheet" href="/console.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">C</div>
+        <div class="brand-name">Co-host</div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="home">Home</button>
+        <button class="nav-btn" data-view="products">Products &amp; cards <span id="navProductCount" class="pill">0</span></button>
+        <button class="nav-btn" data-view="library">Overlay library <span id="navLibCount" class="pill">0</span></button>
+        <button class="nav-btn" data-view="live">Live <span id="navLiveBadge" class="pill live" hidden>AIR</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <h3>Connections (5 Partners)</h3>
+        <div class="status-row"><span>F13 Espresso</span><span id="dotF13" class="dot"></span></div>
+        <div class="status-row"><span>Google Gemini</span><span id="dotGemini" class="dot"></span></div>
+        <div class="status-row"><span>Tavily Search</span><span id="dotTavily" class="dot"></span></div>
+        <div class="status-row"><span>Gradium Voice</span><span id="dotGradium" class="dot"></span></div>
+        <div class="status-row"><span>ClickHouse</span><span id="dotClickHouse" class="dot"></span></div>
+        <hr style="border:0;border-top:1px solid var(--border);margin:4px 0" />
+        <a href="/overlay?preview=1" target="_blank" class="btn btn-sm" title="Preview the OBS Browser Source on a studio checkerboard background">Preview OBS Overlay ↗</a>
+        <button id="btnCopyObs" class="btn btn-sm">Copy OBS URL</button>
+        <a id="remoteLink" href="/remote" target="_blank" class="btn btn-sm">Open Phone Remote ↗</a>
+        <div id="qrWrap" class="qr-box" hidden><img id="qrImg" alt="Scan to open Phone Remote" /></div>
+        <div id="remoteUrlText" class="mono" style="font-size:10px;word-break:break-all;text-align:center"></div>
+        <input id="tunnelUrlInput" class="input" style="font-size:11px;padding:5px 8px" placeholder="Paste HTTPS tunnel URL for iPhone Voice…" />
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- HOME -->
+      <section id="view-home" class="view active">
+        <div class="row" style="margin-bottom:6px">
+          <h1 style="margin:0">Welcome to Co-host</h1>
+          <div class="spacer"></div>
+          <button id="btnHomePanicHide" class="btn btn-red btn-sm" hidden>Hide On-Air Overlay</button>
+        </div>
+        <p class="sub">Every live seller deserves a co-host. Prep labelled F13 vector cards for any product category, or draw live on cue.</p>
+
+        <div class="panel">
+          <h3>What should Co-host draw?</h3>
+          <form id="homeAskForm" class="ask-bar">
+            <input id="homeAskInput" class="input" placeholder="e.g. compare 2K vs 1080p video resolution, or show a map of France" />
+            <button id="btnHomeVoice" class="btn btn-yellow" type="button" title="Record your voice via Gradium STT to create an overlay card">🎙️ Voice Cue</button>
+            <button class="btn btn-primary" type="submit">Ask Co-host</button>
+          </form>
+        </div>
+
+        <div class="stats-grid">
+          <button class="panel stat-card-btn" onclick="switchView('products')">
+            <h3>Cards approved</h3>
+            <div id="statApproved" class="stat-val">0 / 0</div>
+          </button>
+          <button class="panel stat-card-btn" onclick="switchView('library')">
+            <h3>Overlay library →</h3>
+            <div id="statLibrary" class="stat-val">0</div>
+          </button>
+          <div class="panel">
+            <h3>Avg F13 draw</h3>
+            <div id="statAvgMs" class="stat-val">—</div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="row">
+            <div>
+              <h2 style="margin:0">Quick start for demo</h2>
+              <p class="sub" style="margin:4px 0 0">Load 5 multi-category Whatnot products (Pokémon, Fashion, Kitchen, Sneakers, Smart Home).</p>
+            </div>
+            <div class="spacer"></div>
+            <button id="btnLoadDemo" class="btn btn-primary">Load 5 Demo Products</button>
+            <button class="btn" onclick="switchView('products')">Go to Products &amp; cards →</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="row" style="margin-bottom:8px">
+            <h3 style="margin:0">Live Show Analytics (ClickHouse)</h3>
+            <div class="spacer"></div>
+            <span id="chBackendBadge" class="pill">memory</span>
+            <button id="btnRefreshAnalytics" class="btn btn-sm">Refresh</button>
+          </div>
+          <div id="analyticsBody" class="sub" style="margin:0;font-size:13px">Interact with cards &amp; highlights in Live mode to see real-time ClickHouse telemetry.</div>
+        </div>
+      </section>
+
+      <!-- PRODUCTS & CARDS -->
+      <section id="view-products" class="view">
+        <div class="row" style="margin-bottom:14px">
+          <div>
+            <h1>Products &amp; cards</h1>
+            <p class="sub" style="margin:0">Import Whatnot CSV or switch saved shows, research traceable facts, and approve F13 vector cards.</p>
+          </div>
+          <div class="spacer"></div>
+          <select id="showSwitcher" style="width:auto;max-width:240px"></select>
+          <button id="btnToggleImport" class="btn">+ Import CSV / List</button>
+          <button id="btnDemoProducts" class="btn btn-yellow">Load 5 Demo Products</button>
+        </div>
+
+        <div id="importBox" class="panel" style="margin-bottom:16px" hidden>
+          <h3>Import Whatnot CSV or paste one product per line</h3>
+          <textarea id="importText" placeholder="Category,Title,Description,Condition&#10;Trading Card Games,1999 German Pokemon Glurak 1st Edition Holo - CGC Pristine 10,Base Set 1st Ed,Graded - CGC 10"></textarea>
+          <div class="row" style="margin-top:10px">
+            <input id="importShowName" class="input" style="max-width:260px" value="Whatnot Live Show" />
+            <button id="btnDoImport" class="btn btn-primary">Import Products</button>
+          </div>
+        </div>
+
+        <div class="split-lots">
+          <div class="panel">
+            <div class="row">
+              <h3 style="margin:0">Show Products</h3>
+              <div class="spacer"></div>
+              <span id="productProgress" class="mono" style="font-size:12px;color:var(--muted)">0 products</span>
+            </div>
+            <div id="productList" class="lot-list"></div>
+          </div>
+
+          <div id="productDetail" class="panel">
+            <p class="sub">Import or select a saved show above to start prepping cards.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- OVERLAY LIBRARY -->
+      <section id="view-library" class="view">
+        <div class="row" style="margin-bottom:14px">
+          <div>
+            <h1>Overlay library</h1>
+            <p class="sub" style="margin:0">Every saved vector overlay across all your shows and live requests — click Show on Air anytime.</p>
+          </div>
+          <div class="spacer"></div>
+          <input id="mainLibSearch" class="input" style="max-width:240px" placeholder="Search overlays…" />
+          <button id="btnHideLib" class="btn btn-red">Hide Overlay</button>
+        </div>
+        <div id="libraryGrid" class="library-grid"></div>
+      </section>
+
+      <!-- LIVE -->
+      <section id="view-live" class="view">
+        <div class="row" style="margin-bottom:14px">
+          <div>
+            <h1>Live Show</h1>
+            <p class="sub" style="margin:0">
+              One-hand QWERTZ hotkeys:
+              <span class="keycap">Space</span> Show/Hide ·
+              <span class="keycap">1</span>–<span class="keycap">4</span> Macro Zoom Highlight ·
+              <span class="keycap">Esc</span> Hide ·
+              <span class="keycap">←</span><span class="keycap">→</span> Prev/Next
+            </p>
+          </div>
+          <div class="spacer"></div>
+          <select id="liveShowSwitcher" style="width:auto;max-width:210px"></select>
+          <button id="btnPrevTop" class="btn">[←] Prev</button>
+          <button id="btnNextTop" class="btn">[→] Next</button>
+          <button id="btnHideTop" class="btn btn-red">[Esc] Hide</button>
+        </div>
+
+        <div class="live-grid">
+          <div class="panel">
+            <h3>Run of Show</h3>
+            <div id="liveRunList" class="lot-list" style="max-height:66vh"></div>
+          </div>
+
+          <div class="panel">
+            <div class="row" style="margin-bottom:6px">
+              <div>
+                <h3 style="margin:0">Live in OBS Now</h3>
+                <div style="font-size:11px;color:var(--muted)">Mirrors your OBS Browser Source in real time.</div>
+              </div>
+              <div class="spacer"></div>
+              <span id="liveAirStatus" class="pill">OFF AIR</span>
+            </div>
+
+            <div class="fx-bar">
+              <button id="btnIronMan" class="btn btn-sm btn-primary" type="button" title="Staggered fly-in assembly of every F13 vector part">🧲 Assemble</button>
+              <label id="photoBlendWrap" style="display:flex;align-items:center;gap:5px" title="Split-screen wipe between F13 photorealistic PNG and SVG vector">🎨↔📷 <input id="rngPhotoBlend" type="range" min="0" max="100" value="0" /></label>
+              <button id="btnWipeAnim" class="btn btn-sm btn-yellow" type="button" title="Animate split-screen wipe">✨ Wipe</button>
+              <div class="fx-checks">
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer" title="Float vector directly over camera with no white box"><input id="chkSticker" type="checkbox" checked /> Sticker</label>
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input id="chkMacroZoom" type="checkbox" checked /> 3× Zoom</label>
+              </div>
+            </div>
+
+            <div id="liveConditionBar" class="spec-box" style="margin:0 0 10px;padding:7px 10px"></div>
+
+            <div id="obsMonitor" class="stage-preview" title="Drag overlay to reposition · Drag any yellow corner to resize live in OBS">
+              <div id="obsProxy" class="obs-card-proxy sticker" hidden>
+                <div id="liveStage" class="stage-canvas"></div>
+                <div class="obs-resize-handle nw" data-corner="nw" title="Resize"></div>
+                <div class="obs-resize-handle ne" data-corner="ne" title="Resize"></div>
+                <div class="obs-resize-handle sw" data-corner="sw" title="Resize"></div>
+                <div class="obs-resize-handle se" data-corner="se" title="Resize"></div>
+              </div>
+              <div id="liveCaptionPreview" class="obs-caption-proxy" hidden></div>
+            </div>
+            <div id="liveHotkeys" class="hotkey-bar"></div>
+            <div id="liveFlawParts" style="margin-top:10px"></div>
+          </div>
+
+          <div class="panel">
+            <h3>Ask Co-host (Live)</h3>
+            <form id="liveAskForm" style="display:flex;flex-direction:column;gap:8px">
+              <input id="liveAskInput" class="input" placeholder="e.g. map of France, or 2K vs 1080p chart" />
+              <div class="row">
+                <button class="btn btn-primary" style="flex:1" type="submit">Ask</button>
+                <button id="btnLiveVoice" class="btn btn-yellow" type="button" title="Record voice with Gradium STT → Live Queue">🎙️ Voice</button>
+                <label class="btn" style="cursor:pointer" title="Snap or upload a real product photo for instant F13 vectorization">
+                  📸 Snap
+                  <input id="liveSnapInput" type="file" accept="image/*" hidden />
+                </label>
+              </div>
+            </form>
+
+            <div class="seg-tabs">
+              <button id="tabQueueRecent" class="seg-btn active" type="button">Recent</button>
+              <button id="tabQueueSaved" class="seg-btn" type="button">Saved Library</button>
+            </div>
+            <input id="queueSearch" class="input" style="padding:6px 10px;font-size:12px" placeholder="Filter overlays…" />
+            <div id="trayList" style="max-height:46vh;overflow-y:auto"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="/console.js"></script>
+</body>
+</html>

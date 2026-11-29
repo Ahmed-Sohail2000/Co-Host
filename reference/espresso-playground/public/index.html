@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Espresso playground · coins</title>
+<style>
+  :root { --bg:#131B26; --panel:#1A2433; --line:#26344A; --text:#F2F5FA; --muted:#A9B6C8; --go:#9BE15D; --blue:#4FA3FF; --bad:#FF8A3D; --gold:#FFC83D; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 24px; border-bottom:2px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+  header b { font-size:20px; } header b span { color:var(--go); }
+  .wrap { display:flex; flex-wrap:wrap; gap:20px; padding:20px 24px; max-width:1400px; margin:0 auto; }
+  .left { flex:1 1 340px; display:flex; flex-direction:column; gap:14px; }
+  .right { flex:999 1 600px; min-width:0; display:flex; flex-direction:column; gap:14px; }
+  .card { background:var(--panel); border:2px solid var(--line); border-radius:16px; padding:16px; }
+  h3 { margin:0 0 10px; font-size:15px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  textarea { width:100%; min-height:110px; resize:vertical; border-radius:12px; border:2px solid #33445E; background:var(--bg); color:var(--text); font:inherit; font-size:15px; padding:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:10px; font-size:14px; }
+  select { background:var(--bg); color:var(--text); border:2px solid #33445E; border-radius:10px; padding:8px; font:inherit; }
+  button { font:inherit; cursor:pointer; }
+  .go { width:100%; height:52px; margin-top:12px; border:0; border-radius:14px; background:var(--go); color:#142010; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:.05em; box-shadow:0 5px 0 #5E9B2E; }
+  .go:disabled { opacity:.6; cursor:wait; }
+  .preset { display:block; width:100%; text-align:left; padding:10px 12px; margin-bottom:8px; border-radius:12px; border:2px solid #33445E; background:var(--bg); color:var(--text); font-size:14px; }
+  .preset:hover { border-color:var(--blue); }
+  .preset small { display:block; color:var(--muted); margin-top:2px; }
+  .stage { position:relative; min-height:520px; border-radius:16px; background:#FFFFFF; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  .stage img { max-width:100%; max-height:640px; display:block; }
+  .stage .photo { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .empty { color:#5E5E59; font-size:15px; text-align:center; padding:24px; }
+  .status { font-size:14px; color:var(--muted); min-height:20px; }
+  .status.err { color:var(--bad); }
+  .tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .tools button, .tools a { padding:10px 14px; border-radius:12px; border:2px solid #33445E; background:var(--panel); color:var(--text); text-decoration:none; font-size:14px; font-weight:700; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:6px 10px; border-radius:10px; background:#F2F5FA; color:#131B26; font-size:13px; font-weight:700; }
+  .history { display:grid; grid-template-columns:repeat(auto-fill, minmax(110px,1fr)); gap:10px; }
+  .history button { border:2px solid #33445E; border-radius:12px; background:#FFFFFF; padding:4px; height:100px; }
+  .history img { max-width:100%; max-height:88px; }
+  /* Live-show overlay */
+  .overlay { display:none; position:relative; aspect-ratio:16/9; border-radius:16px; overflow:hidden; background:linear-gradient(135deg,#2A2F3A,#0E1218); }
+  .overlay.on { display:block; }
+  .overlay .cam { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#6E7F98; font-weight:700; }
+  .overlay .panel { position:absolute; right:3%; top:6%; width:38%; background:#FFFFFF; border-radius:14px; padding:10px; box-shadow:0 10px 30px rgba(0,0,0,.4); }
+  .overlay .panel img { width:100%; display:block; }
+  .overlay .bid { position:absolute; left:3%; bottom:6%; background:rgba(0,0,0,.65); border-radius:14px; padding:12px 16px; }
+  .overlay .bid b { font-size:28px; color:var(--gold); }
+  .overlay .live { position:absolute; left:3%; top:6%; background:#E5484D; color:#FFFFFF; font-weight:800; padding:4px 10px; border-radius:8px; font-size:13px; }
+  label.sw { display:flex; gap:6px; align-items:center; }
+  .drop { margin-top:12px; border:2px dashed #46597A; border-radius:12px; padding:14px; text-align:center; color:var(--muted); font-size:14px; cursor:pointer; }
+  .drop.over { border-color:var(--go); color:var(--text); background:rgba(155,225,93,.06); }
+  .drop input { display:none; }
+  .thumb { display:none; margin-top:12px; gap:12px; align-items:center; }
+  .thumb.on { display:flex; }
+  .thumb img { width:84px; height:84px; object-fit:cover; border-radius:10px; border:2px solid #33445E; background:#FFF; }
+  .thumb button { padding:8px 12px; border-radius:10px; border:2px solid #33445E; background:var(--bg); color:var(--text); font-size:13px; font-weight:700; }
+  .compare { display:none; gap:14px; flex-wrap:wrap; }
+  .compare.on { display:flex; }
+  .compare figure { flex:1 1 280px; margin:0; background:#FFF; border-radius:16px; padding:10px; display:flex; flex-direction:column; gap:6px; align-items:center; }
+  .compare figcaption { color:#3A3A36; font-size:13px; font-weight:700; }
+  .compare img { max-width:100%; max-height:460px; }
+  .status.warn { color:var(--gold); }
+</style>
+</head>
+<body>
+<header>
+  <b>espresso <span>playground</span> · coins</b>
+  <span class="status" id="hdr">Every request goes through your local server to F13.</span>
+</header>
+
+<div class="wrap">
+  <div class="left">
+    <div class="card">
+      <h3>Request</h3>
+      <textarea id="req" aria-label="What to draw">a labelled diagram of a coin, showing the obverse with the rim, denticles, legend, field, portrait, date and mint mark</textarea>
+      <div class="row">
+        <label class="sw"><input type="checkbox" id="labels"> Labels <span style="color:var(--muted)">(drawings)</span></label>
+        <label class="sw"><input type="checkbox" id="photo"> Photo</label>
+        <label>Language
+          <select id="lang">
+            <option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option>
+            <option value="es">Español</option><option value="it">Italiano</option><option value="nl">Nederlands</option>
+            <option value="pl">Polski</option><option value="tr">Türkçe</option><option value="ja">日本語</option>
+          </select>
+        </label>
+      </div>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="image/png,image/jpeg,image/webp">
+        📷 <b>Add a photo</b> (optional): click, drag a file here, or paste with Ctrl/⌘+V
+      </label>
+      <div class="thumb" id="thumb">
+        <img id="thumbImg" alt="Your input photo">
+        <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)">
+          <span id="thumbInfo"></span>
+          <button type="button" id="clearImg">Remove photo</button>
+        </div>
+      </div>
+      <button class="go" id="go">Draw it</button>
+      <div class="status" id="status" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h3>Coin presets</h3>
+      <div id="presets"></div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="tools">
+      <button id="viewPlain" aria-pressed="true">Plain view</button>
+      <button id="viewShow">Live-show overlay</button>
+      <button id="viewCompare" style="display:none">Your photo vs. drawing</button>
+      <label class="sw" id="photoCtl" style="display:none">Photo <input type="range" id="fade" min="0" max="100" value="0"></label>
+      <a id="dl" href="#" download="espresso.svg" style="display:none">Download SVG</a>
+    </div>
+
+    <div class="stage" id="stage"><div class="empty">Pick a preset or type a request, then press <b>Draw it</b>.<br>Drawings can take a while, up to a few minutes.</div></div>
+
+    <div class="compare" id="compare">
+      <figure><img id="cmpIn" alt="Your photo"><figcaption>Your photo (input)</figcaption></figure>
+      <figure><img id="cmpOut" alt="F13 drawing"><figcaption>F13 vector drawing (output)</figcaption></figure>
+    </div>
+
+    <div class="overlay" id="overlay">
+      <div class="cam">[ seller camera ]</div>
+      <div class="live">● LIVE · 1.2k watching</div>
+      <div class="panel" id="ovPanel"></div>
+      <div class="bid"><div style="font-size:13px;color:#C9D3E0">Current bid</div><b>€42</b> <span style="color:#C9D3E0">· 0:14 left</span></div>
+    </div>
+
+    <div class="card">
+      <h3>Labels found in the SVG <span id="labelCount" style="color:var(--text)"></span></h3>
+      <div class="chips" id="chips"><span style="color:var(--muted);font-size:14px">Each label is real &lt;text&gt; you can hide, move or turn into a game.</span></div>
+    </div>
+
+    <div class="card">
+      <h3>History</h3>
+      <div class="history" id="history"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const PRESETS = [
+  { name: "📷 Label my coin photo", note: "needs a photo · test image input",
+    req: "draw the coin in this photo as a clean labelled diagram: rim, denticles, legend, field, portrait, date and mint mark", needsImage: true },
+  { name: "📷 Turn my photo into a show graphic", note: "needs a photo · clean vector version",
+    req: "a clean vector drawing of the coin in this photo, seen from the front", needsImage: true },
+  { name: "Anatomy of a coin", note: "diagram · rim, legend, mint mark…",
+    req: "a labelled diagram of a coin, showing the obverse with the rim, denticles, legend, field, portrait, date and mint mark" },
+  { name: "A coin, parts named in German", note: "drawing · labels: true, de",
+    req: "a silver coin with an eagle on it, seen from the front", labels: true, lang: "de" },
+  { name: "Obverse vs reverse", note: "diagram · two sides",
+    req: "diagram comparing the obverse and reverse of a coin, labelled" },
+  { name: "Price history (sample data)", note: "chart · your numbers go here",
+    req: "line chart of final auction prices for a 5 Deutsche Mark silver coin, in euros: Week 1 18, Week 2 21, Week 3 19, Week 4 26, Week 5 31, Week 6 29" },
+  { name: "Tonight's results (sample data)", note: "chart · bar",
+    req: "bar chart of tonight's winning bids in euros: 2 Euro commemorative 14, 5 DM silver 29, 10 DM Olympia 22, Gold 20 Mark 410" },
+  { name: "Grading scale", note: "chart · structured",
+    req: "timeline of coin grades from worst to best: Poor, Good, Very Good, Fine, Very Fine, Extremely Fine, Uncirculated, Proof" },
+  { name: "German euro mints", note: "map · 5 cities",
+    req: "map of Germany with Berlin, Munich, Stuttgart, Karlsruhe and Hamburg marked" },
+  { name: "How a coin is made", note: "flowchart",
+    req: "flowchart of how a coin is minted: metal blanks, annealing, cleaning, upsetting the rim, striking with dies, inspection, bagging" }
+];
+
+const $ = (id) => document.getElementById(id);
+const history = [];
+let current = null;
+let inputImage = null; // data URL, downscaled
+function setStatus(text, kind) { const st = $("status"); st.className = "status" + (kind ? " " + kind : ""); st.textContent = text; }
+
+// ---- Image input: click / drag / paste, downscaled to max 1024 px JPEG ----
+function loadImageFile(file) {
+  if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) { setStatus("Use a PNG, JPG or WebP image.", "err"); return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1024, s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      inputImage = c.toDataURL("image/jpeg", 0.88);
+      $("thumbImg").src = inputImage;
+      $("thumbInfo").textContent = `${c.width}×${c.height} · ${Math.round(inputImage.length * 0.75 / 1024)} KB`;
+      $("thumb").classList.add("on");
+      setStatus("Photo added. It will be sent with your request.");
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+$("file").onchange = (e) => loadImageFile(e.target.files[0]);
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); loadImageFile(e.dataTransfer.files[0]); };
+document.addEventListener("paste", (e) => {
+  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+  if (item) loadImageFile(item.getAsFile());
+});
+$("clearImg").onclick = () => { inputImage = null; $("file").value = ""; $("thumb").classList.remove("on"); setStatus(""); };
+
+// Presets
+for (const p of PRESETS) {
+  const b = document.createElement("button");
+  b.className = "preset"; b.type = "button";
+  b.innerHTML = `<b></b><small></small>`;
+  b.querySelector("b").textContent = p.name;
+  b.querySelector("small").textContent = p.note;
+  b.onclick = () => {
+    $("req").value = p.req; $("labels").checked = !!p.labels; $("lang").value = p.lang || "en"; $("photo").checked = !!p.photo;
+    if (p.needsImage && !inputImage) { setStatus("Add a coin photo first (click the 📷 box, drag, or paste).", "warn"); }
+  };
+  $("presets").appendChild(b);
+}
+
+function svgUrl(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
+
+function extractLabels(svg) {
+  // DOMParser does not run scripts; we only read <text> nodes.
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+  return [...doc.querySelectorAll("text")].map((t) => t.textContent.trim()).filter(Boolean);
+}
+
+function show(item) {
+  current = item;
+  const stage = $("stage");
+  stage.innerHTML = "";
+  const img = document.createElement("img");
+  img.src = svgUrl(item.svg); img.alt = item.req;
+  stage.appendChild(img);
+  if (item.photo) {
+    const ph = document.createElement("div"); ph.className = "photo";
+    const pimg = document.createElement("img"); pimg.src = "data:image/png;base64," + item.photo; pimg.alt = "Photo version";
+    ph.appendChild(pimg); ph.style.opacity = $("fade").value / 100; ph.id = "photoLayer";
+    stage.appendChild(ph);
+  }
+  $("photoCtl").style.display = item.photo ? "flex" : "none";
+  $("ovPanel").innerHTML = ""; const o = img.cloneNode(); $("ovPanel").appendChild(o);
+
+  const labels = extractLabels(item.svg);
+  $("labelCount").textContent = `(${labels.length})`;
+  $("chips").innerHTML = "";
+  if (!labels.length) $("chips").innerHTML = '<span style="color:var(--muted);font-size:14px">No text in this one.</span>';
+  for (const l of labels) { const c = document.createElement("span"); c.className = "chip"; c.textContent = l; $("chips").appendChild(c); }
+
+  $("viewCompare").style.display = item.input ? "inline-block" : "none";
+  if (item.input) { $("cmpIn").src = item.input; $("cmpOut").src = svgUrl(item.svg); }
+  const dl = $("dl"); dl.style.display = "inline-block";
+  dl.href = URL.createObjectURL(new Blob([item.svg], { type: "image/svg+xml" }));
+}
+
+$("fade").oninput = () => { const p = document.getElementById("photoLayer"); if (p) p.style.opacity = $("fade").value / 100; };
+
+function view(which) {
+  $("stage").style.display = which === "plain" ? "flex" : "none";
+  $("overlay").classList.toggle("on", which === "show");
+  $("compare").classList.toggle("on", which === "compare");
+}
+$("viewPlain").onclick = () => view("plain");
+$("viewShow").onclick = () => view("show");
+$("viewCompare").onclick = () => view("compare");
+
+$("go").onclick = async () => {
+  const req = $("req").value.trim();
+  if (!req) return;
+  const go = $("go"); go.disabled = true;
+  const st = $("status"); st.className = "status";
+  const t0 = Date.now();
+  const tick = setInterval(() => { st.textContent = `Drawing… ${Math.round((Date.now() - t0) / 1000)}s`; }, 250);
+  try {
+    const res = await fetch("/api/draw", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: req, labels: $("labels").checked, language: $("lang").value, photo: $("photo").checked, image: inputImage })
+    });
+    const out = await res.json();
+    if (!out.ok) {
+      st.className = "status err";
+      st.textContent = out.imageRefused
+        ? `F13 refused the photo (${out.status} ${out.code}${out.param ? ", " + out.param : ""}): “${out.message}”. Image input doesn't seem to be on for your key — remove the photo to draw from text only.`
+        : out.code === "unsupported_request" ? "F13 couldn't draw that. Name a thing, a diagram, a chart with its data, or a map."
+                     : out.code === "invalid_api_key" ? "Your key is wrong or expired (keys last 48 hours). Get a new one and restart the server."
+                     : `${out.code}: ${out.message}`;
+      return;
+    }
+    const item = { req, svg: out.svg, photo: out.photo, ms: out.ms, input: inputImage };
+    history.unshift(item);
+    show(item);
+    if (inputImage) view("compare");
+    st.textContent = `Done in ${(out.ms / 1000).toFixed(1)}s · ${Math.round(out.svg.length / 1024)} KB SVG${out.photo ? " + photo" : ""}${inputImage ? " · photo was accepted ✓" : ""}`;
+    renderHistory();
+  } catch (e) {
+    st.className = "status err"; st.textContent = "Couldn't reach the local server. Is it still running?";
+  } finally { clearInterval(tick); go.disabled = false; }
+};
+
+function renderHistory() {
+  const h = $("history"); h.innerHTML = "";
+  for (const item of history) {
+    const b = document.createElement("button"); b.type = "button"; b.title = item.req;
+    const i = document.createElement("img"); i.src = svgUrl(item.svg); i.alt = item.req;
+    b.appendChild(i); b.onclick = () => { $("req").value = item.req; show(item); };
+    h.appendChild(b);
+  }
+}
+</script>
+</body>
+</html>

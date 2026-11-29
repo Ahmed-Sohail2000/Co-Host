@@ -1,0 +1,6 @@
+{
+  "name": "Label Lab",
+  "description": "One precise F13 vector diagram transformed into touch-and-voice exploration, Braille swell-paper tactile export, e-book alt-text descriptions, interactive labelling games, animated vector explainers, and plain-language patient visuals.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

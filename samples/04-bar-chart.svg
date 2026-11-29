@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 263" width="640" height="263" role="img" aria-labelledby="dv218489-t dv218489-d" font-family="Saans, 'Helvetica Neue', Helvetica, Arial, sans-serif" style="font-variant-numeric:tabular-nums">
+<title id="dv218489-t">German 2 Euro coin mintage by mint mark</title>
+<desc id="dv218489-d">Bar chart: German 2 Euro coin mintage by mint mark. 5 categories, F Stuttgart to G Karlsruhe. Highest F Stuttgart at 7.2M; lowest G Karlsruhe at 4.2M.</desc>
+<rect width="640" height="263" fill="#ffffff" data-role="background"/>
+<!--Title--><g data-part="title" data-role="title"><title>Title</title>
+<text x="320" y="31.4" font-size="15" font-weight="500" fill="#000000" text-anchor="middle" data-role="title">German 2 Euro coin mintage by mint mark</text>
+</g>
+<!--Subtitle--><g data-part="subtitle" data-role="caption"><title>Subtitle</title>
+<text x="320" y="47.36" font-size="11" fill="#5c5c5c" text-anchor="middle" data-role="caption">Number of coins</text>
+</g>
+<!--Gridlines--><g data-part="gridlines" data-role="grid"><title>Gridlines</title>
+<line x1="211.8" y1="64" x2="211.8" y2="204.64" stroke="#9a9a9a" stroke-width="0.75" stroke-dasharray="0.1 3.5" stroke-linecap="round"/>
+<line x1="336.88" y1="64" x2="336.88" y2="204.64" stroke="#9a9a9a" stroke-width="0.75" stroke-dasharray="0.1 3.5" stroke-linecap="round"/>
+<line x1="461.97" y1="64" x2="461.97" y2="204.64" stroke="#9a9a9a" stroke-width="0.75" stroke-dasharray="0.1 3.5" stroke-linecap="round"/>
+<line x1="587.06" y1="64" x2="587.06" y2="204.64" stroke="#9a9a9a" stroke-width="0.75" stroke-dasharray="0.1 3.5" stroke-linecap="round"/>
+</g>
+<!--Y axis--><g data-part="y-axis" data-role="axis"><title>Y axis</title>
+<line x1="86.71" y1="64" x2="86.71" y2="204.64" stroke="#000000" stroke-width="1"/>
+</g>
+<!--X axis: Mintage--><g data-part="x-axis" data-role="axis"><title>X axis: Mintage</title>
+<line x1="86.71" y1="204.64" x2="587.06" y2="204.64" stroke="#000000" stroke-width="1"/>
+<line x1="86.71" y1="204.64" x2="86.71" y2="208.64" stroke="#000000" stroke-width="1"/>
+<text x="86.71" y="221" font-size="11" fill="#000000" text-anchor="middle" data-role="tick">0</text>
+<line x1="211.8" y1="204.64" x2="211.8" y2="208.64" stroke="#000000" stroke-width="1"/>
+<text x="211.8" y="221" font-size="11" fill="#000000" text-anchor="middle" data-role="tick">2M</text>
+<line x1="336.88" y1="204.64" x2="336.88" y2="208.64" stroke="#000000" stroke-width="1"/>
+<text x="336.88" y="221" font-size="11" fill="#000000" text-anchor="middle" data-role="tick">4M</text>
+<line x1="461.97" y1="204.64" x2="461.97" y2="208.64" stroke="#000000" stroke-width="1"/>
+<text x="461.97" y="221" font-size="11" fill="#000000" text-anchor="middle" data-role="tick">6M</text>
+<line x1="587.06" y1="204.64" x2="587.06" y2="208.64" stroke="#000000" stroke-width="1"/>
+<text x="587.06" y="221" font-size="11" fill="#000000" text-anchor="middle" data-role="tick">8M</text>
+</g>
+<!--F Stuttgart: 7.2M--><g data-part="f-stuttgart" data-role="series"><title>F Stuttgart: 7.2M</title>
+<!--F Stuttgart: 7.2M--><rect x="86.71" y="70.06" width="450.32" height="16" fill="#ffcf22" stroke="#000000" stroke-width="1" data-part="f-stuttgart" data-role="series"><title>F Stuttgart: 7.2M</title></rect>
+<text x="542.03" y="82.03" font-size="11" fill="#000000" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke" data-role="value">7.2M</text>
+</g>
+<!--D Munich: 6.3M--><g data-part="d-munich" data-role="series"><title>D Munich: 6.3M</title>
+<!--D Munich: 6.3M--><rect x="86.71" y="98.19" width="394.03" height="16" fill="#ffcf22" stroke="#000000" stroke-width="1" data-part="d-munich" data-role="series"><title>D Munich: 6.3M</title></rect>
+<text x="485.74" y="110.16" font-size="11" fill="#000000" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke" data-role="value">6.3M</text>
+</g>
+<!--J Hamburg: 6.3M--><g data-part="j-hamburg" data-role="series"><title>J Hamburg: 6.3M</title>
+<!--J Hamburg: 6.3M--><rect x="86.71" y="126.32" width="394.03" height="16" fill="#ffcf22" stroke="#000000" stroke-width="1" data-part="j-hamburg" data-role="series"><title>J Hamburg: 6.3M</title></rect>
+<text x="485.74" y="138.29" font-size="11" fill="#000000" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke" data-role="value">6.3M</text>
+</g>
+<!--A Berlin: 6M--><g data-part="a-berlin" data-role="series"><title>A Berlin: 6M</title>
+<!--A Berlin: 6M--><rect x="86.71" y="154.45" width="375.27" height="16" fill="#ffcf22" stroke="#000000" stroke-width="1" data-part="a-berlin" data-role="series"><title>A Berlin: 6M</title></rect>
+<text x="466.97" y="166.41" font-size="11" fill="#000000" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke" data-role="value">6.0M</text>
+</g>
+<!--G Karlsruhe: 4.2M--><g data-part="g-karlsruhe" data-role="series"><title>G Karlsruhe: 4.2M</title>
+<!--G Karlsruhe: 4.2M--><rect x="86.71" y="182.58" width="262.69" height="16" fill="#ffcf22" stroke="#000000" stroke-width="1" data-part="g-karlsruhe" data-role="series"><title>G Karlsruhe: 4.2M</title></rect>
+<text x="354.39" y="194.54" font-size="11" fill="#000000" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke" data-role="value">4.2M</text>
+</g>
+<!--Y axis--><g data-part="y-axis" data-role="tick"><title>Y axis</title>
+<text x="78.71" y="82.03" font-size="11" fill="#000000" text-anchor="end" data-role="tick">F Stuttgart</text>
+<text x="78.71" y="110.16" font-size="11" fill="#000000" text-anchor="end" data-role="tick">D Munich</text>
+<text x="78.71" y="138.29" font-size="11" fill="#000000" text-anchor="end" data-role="tick">J Hamburg</text>
+<text x="78.71" y="166.41" font-size="11" fill="#000000" text-anchor="end" data-role="tick">A Berlin</text>
+<text x="78.71" y="194.54" font-size="11" fill="#000000" text-anchor="end" data-role="tick">G Karlsruhe</text>
+</g>
+<!--X axis: Mintage--><g data-part="x-axis" data-role="axis-title"><title>X axis: Mintage</title>
+<text x="587.06" y="241" font-size="11" fill="#000000" text-anchor="end" data-role="axis-title">Mintage</text>
+</g>
+</svg>
