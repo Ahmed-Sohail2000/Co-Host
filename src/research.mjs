@@ -1,43 +1,75 @@
 import { tavily } from "@tavily/core";
-import { generateJson } from "./llm.mjs";
+import { generateJson, verifyPhotoMatchesProduct } from "./llm.mjs";
 
 const RESERVED_KEYS = new Set(["0", "1", "N"]);
 const FALLBACK_KEYS = ["M", "Y", "S", "R", "E", "C", "D"];
 
 /**
- * Searches the web via Tavily for notable buyer-facing facts about a lot.
+ * Searches the web via Tavily for notable buyer-facing facts AND candidate product images.
  * @param {{ title: string, category?: string, description?: string, notes?: string }} lot
- * @returns {Promise<Array<{ title: string, url: string, content: string }>>}
+ * @returns {Promise<{ sources: Array<{ title: string, url: string, content: string }>, images: string[] }>}
  */
 export async function searchLotSources(lot) {
   const apiKey = process.env.TAVILY_API_KEY;
-  if (!apiKey) return [];
+  if (!apiKey) return { sources: [], images: [] };
   const client = tavily({ apiKey });
   const query = `${lot.title} ${lot.category || ""} ${lot.notes || ""} specs features rarity authenticity`.trim();
   try {
     const res = await client.search(query, {
       maxResults: 4,
       searchDepth: "basic",
+      includeImages: true,
     });
-    return (res.results || []).map((r) => ({
+    const sources = (res.results || []).map((r) => ({
       title: r.title || r.url,
       url: r.url,
       content: String(r.content || "").slice(0, 700),
     }));
+    const images = (res.images || [])
+      .map((img) => (typeof img === "string" ? img : img?.url))
+      .filter((u) => typeof u === "string" && /^https?:\/\//i.test(u))
+      .slice(0, 4);
+    return { sources, images };
   } catch (err) {
     console.warn("Tavily search failed:", err.message);
-    return [];
+    return { sources: [], images: [] };
   }
 }
 
 /**
- * Researches a lot and extracts 2-4 traceable facts with unique hotkey letters.
+ * Downloads the first valid Tavily product image that passes the Gemini Vision guardrail.
+ * Returns a base64 data URI ready for F13 multimodal input, or null if none verify.
+ * @param {object} lot
+ * @param {string[]} imageUrls
+ * @returns {Promise<string|null>}
+ */
+export async function fetchVerifiedReferenceImage(lot, imageUrls = []) {
+  for (const url of imageUrls.slice(0, 3)) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) continue;
+      const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!["image/jpeg", "image/png"].includes(ct)) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.byteLength < 8_000 || buf.byteLength > 600_000) continue;
+      const dataUri = `data:${ct};base64,${buf.toString("base64")}`;
+      const check = await verifyPhotoMatchesProduct(lot, dataUri);
+      if (check.matches) return dataUri;
+    } catch {
+      // try next candidate image
+    }
+  }
+  return null;
+}
+
+/**
+ * Researches a lot and extracts 2-4 traceable facts with unique hotkey letters, plus candidate reference images.
  * Never invents prices from web results.
  * @param {object} lot
- * @returns {Promise<Array<{ key: string, title: string, why: string, sources: Array<{ title: string, url: string }> }>>}
+ * @returns {Promise<{ facts: Array<{ key: string, title: string, why: string, sources: Array<{ title: string, url: string }> }>, images: string[] }>}
  */
 export async function researchLotFacts(lot) {
-  const sources = await searchLotSources(lot);
+  const { sources, images } = await searchLotSources(lot);
   const sourceBlock = sources.length
     ? sources.map((s, i) => `[${i + 1}] ${s.title} (${s.url})\n${s.content}`).join("\n\n")
     : "No external web sources returned. Use only details explicitly stated in the lot description.";
@@ -49,21 +81,16 @@ export async function researchLotFacts(lot) {
       "STRICT RULES:",
       "- Never invent or guess market prices or auction values from web search.",
       "- Every fact must cite source indices from the provided sources (or empty sources array if taken directly from the seller's lot text).",
-      "- Assign each fact a single uppercase hotkey letter relevant to the fact (e.g., G=Grade/Edition, C=Collab, F=Feature, M=Mint/Material, S=Spec, R=Rarity, D=Design). NEVER use 0, 1, or N.",
-      "- Return JSON: { \"facts\": [{ \"key\": \"G\", \"title\": \"CGC Pristine 10 Gold Label\", \"why\": \"One-sentence buyer-friendly explanation\", \"sourceIndices\": [1] }] }",
+      "- Assign each fact sequential numeric hotkey keys: \"1\", \"2\", \"3\", \"4\".",
+      "- Return JSON: { \"facts\": [{ \"key\": \"1\", \"title\": \"CGC Pristine 10 Gold Label\", \"why\": \"One-sentence buyer-friendly explanation\", \"sourceIndices\": [1] }] }",
     ].join("\n"),
-    prompt: `LOT:\nCategory: ${lot.category || "Collectible"}\nTitle: ${lot.title}\nDescription: ${lot.description || ""}\nCondition: ${lot.condition || ""}\nNotes: ${lot.notes || ""}\n\nWEB SOURCES:\n${sourceBlock}`,
+    prompt: `PRODUCT:\nCategory: ${lot.category || "Collectible"}\nTitle: ${lot.title}\nDescription: ${lot.description || ""}\nCondition: ${lot.condition || ""}\nNotes: ${lot.notes || ""}\n\nWEB SOURCES:\n${sourceBlock}`,
   });
 
-  const usedKeys = new Set(RESERVED_KEYS);
   const rawFacts = Array.isArray(result?.facts) ? result.facts.slice(0, 4) : [];
 
-  return rawFacts.map((f, idx) => {
-    let key = String(f.key || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 1);
-    if (!key || usedKeys.has(key)) {
-      key = FALLBACK_KEYS.find((k) => !usedKeys.has(k)) || String.fromCharCode(65 + idx);
-    }
-    usedKeys.add(key);
+  const facts = rawFacts.map((f, idx) => {
+    const key = String(idx + 1);
 
     const factSources = (Array.isArray(f.sourceIndices) ? f.sourceIndices : [])
       .map((n) => sources[Number(n) - 1])
@@ -77,4 +104,6 @@ export async function researchLotFacts(lot) {
       sources: factSources,
     };
   });
+
+  return { facts, images };
 }

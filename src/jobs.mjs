@@ -11,16 +11,18 @@ import {
 } from "./store.mjs";
 
 const queue = [];
-let running = false;
+const MAX_CONCURRENT = 2;
+let activeCount = 0;
 
-async function processQueue() {
-  if (running) return;
-  running = true;
-  while (queue.length > 0) {
+function processQueue() {
+  while (activeCount < MAX_CONCURRENT && queue.length > 0) {
     const task = queue.shift();
-    await runJob(task);
+    activeCount++;
+    runJob(task).finally(() => {
+      activeCount--;
+      processQueue();
+    });
   }
-  running = false;
 }
 
 async function runJob(task) {
@@ -41,7 +43,10 @@ async function runJob(task) {
 
   if (!res.ok) {
     job.status = "failed";
-    job.error = `${res.code || "error"}: ${res.message || "Failed"}`;
+    job.error =
+      res.code === "unsupported_request"
+        ? "Nothing drawable in that prompt — try naming a product, chart, or map."
+        : `${res.code || "error"}: ${res.message || "Failed"}`;
     job.finishedAt = Date.now();
     updateCardStatus(task.cardId, task.lotId, "failed", { error: job.error });
     broadcast();

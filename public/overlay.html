@@ -15,6 +15,7 @@
         <span class="badge badge-live">LIVE</span>
       </div>
     </header>
+    <div id="specStrip" class="spec-strip" hidden></div>
     <div id="stage" class="overlay-stage"></div>
   </section>
 
@@ -24,11 +25,16 @@
   </aside>
 
   <script type="module">
-    import { renderSvgInto, highlightLabel } from "/svg-stage.js";
+    import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts } from "/svg-stage.js";
+
+    if (new URLSearchParams(location.search).get("preview") === "1") {
+      document.body.classList.add("preview-mode");
+    }
 
     const cardEl = document.getElementById("card");
     const titleEl = document.getElementById("title");
     const illusEl = document.getElementById("illusBadge");
+    const specEl = document.getElementById("specStrip");
     const stageEl = document.getElementById("stage");
     const captionBar = document.getElementById("captionBar");
     const captionPill = document.getElementById("captionPill");
@@ -36,8 +42,32 @@
 
     let lastKey = "";
 
-    async function applyOnAir(onAir) {
-      const key = JSON.stringify(onAir || null);
+    function renderSpecStrip(spec) {
+      if (!spec) { specEl.hidden = true; specEl.innerHTML = ""; return; }
+      const pills = [];
+      if (spec.state) pills.push(`<span class="spec-pill ${spec.state === "New" ? "good" : ""}">${spec.state}</span>`);
+      if (spec.grade) pills.push(`<span class="spec-pill">${spec.grade}</span>`);
+      if (spec.packaging) pills.push(`<span class="spec-pill">${spec.packaging}</span>`);
+      for (const f of spec.flaws || []) {
+        const cls = /clean/i.test(f) ? "good" : "flaw";
+        pills.push(`<span class="spec-pill ${cls}">${cls === "flaw" ? "⚠ " : ""}${f}</span>`);
+      }
+      if (spec.flawNote) pills.push(`<span class="spec-pill warn">${spec.flawNote}</span>`);
+      if (!pills.length) { specEl.hidden = true; specEl.innerHTML = ""; return; }
+      specEl.innerHTML = pills.join("");
+      specEl.hidden = false;
+    }
+
+    async function applyState(state) {
+      const onAir = state?.onAir || null;
+      const cfg = state?.overlayConfig || { layout: "top-right", zoom: true };
+
+      document.body.classList.remove("layout-top-right", "layout-top-left", "layout-bottom-left", "layout-sticker", "layout-portrait");
+      document.body.classList.add(`layout-${cfg.layout || "top-right"}`);
+
+      renderSpecStrip(onAir?.spec || null);
+
+      const key = JSON.stringify({ onAir, zoom: cfg.zoom });
       if (key === lastKey) return;
       lastKey = key;
 
@@ -53,9 +83,11 @@
       try {
         await renderSvgInto(stageEl, onAir.svgUrl);
         cardEl.classList.add("visible");
-        // Wait one frame so getBBox() has final layout geometry
         requestAnimationFrame(() => {
-          highlightLabel(stageEl, onAir.highlight || null);
+          const svg = stageEl.querySelector("svg");
+          if (svg) decorateAllLabels(svg);
+          highlightLabel(stageEl, onAir.highlight || null, { zoom: cfg.zoom !== false });
+          applyFlawParts(stageEl, onAir.flawParts || []);
         });
       } catch (err) {
         console.error("Overlay render error:", err);
@@ -79,8 +111,7 @@
       const es = new EventSource("/api/events");
       es.onmessage = (e) => {
         try {
-          const state = JSON.parse(e.data);
-          applyOnAir(state.onAir);
+          applyState(JSON.parse(e.data));
         } catch (err) {
           console.error(err);
         }

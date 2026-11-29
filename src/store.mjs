@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { getRootDir } from "./env.mjs";
@@ -33,11 +33,23 @@ const persisted = readJson(STATE_FILE, {});
 export const state = {
   currentShowId: persisted.currentShowId || null,
   currentLotId: persisted.currentLotId || null,
-  onAir: persisted.onAir || null, // { cardId, highlight, caption, isIllustration } | null
+  onAir: persisted.onAir || null,
+  overlayConfig: persisted.overlayConfig || { layout: "top-right", zoom: true, stamp: null },
   jobs: [],
-  tray: persisted.tray || [], // cardIds generated via Ask Co-host
-  pingText: "Ready — click Test Broadcast on / to verify SSE.",
+  tray: persisted.tray || [],
+  pingText: "Ready",
 };
+
+// Keep SSE connections alive through proxies, OBS Browser Source, and mobile Wi-Fi
+setInterval(() => {
+  for (const client of sseClients) {
+    try {
+      client.write(": heartbeat\n\n");
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}, 25_000).unref();
 
 /**
  * Generates a short random ID with an optional prefix.
@@ -56,18 +68,58 @@ export function saveSessionState() {
     currentShowId: state.currentShowId,
     currentLotId: state.currentLotId,
     onAir: state.onAir,
+    overlayConfig: state.overlayConfig,
     tray: state.tray,
   });
 }
 
 /**
- * Loads the current show object (lots + facts + cards map) or null.
+ * Loads a show object by ID (defaults to currentShowId).
  * @param {string|null} [showId]
  * @returns {object|null}
  */
 export function getShow(showId = state.currentShowId) {
   if (!showId) return null;
   return readJson(path.join(SHOWS_DIR, `${showId}.json`), null);
+}
+
+/**
+ * Returns a client-safe show object with heavy base64 imageDataUri stripped out.
+ * @param {object|null} show
+ * @returns {object|null}
+ */
+function sanitizeShowForClient(show) {
+  if (!show) return null;
+  return {
+    ...show,
+    lots: (show.lots || []).map((l) => {
+      const { imageDataUri, ...rest } = l;
+      return { ...rest, hasImage: Boolean(imageDataUri) };
+    }),
+  };
+}
+
+/**
+ * Lists lightweight summaries of all saved shows in data/shows/, newest first.
+ * @returns {Array<{ id: string, name: string, createdAt: number, productCount: number, cardCount: number }>}
+ */
+export function listShows() {
+  if (!existsSync(SHOWS_DIR)) return [];
+  const files = readdirSync(SHOWS_DIR).filter((f) => f.endsWith(".json"));
+  const shows = [];
+  for (const f of files) {
+    const s = readJson(path.join(SHOWS_DIR, f), null);
+    if (!s?.id) continue;
+    const readyCards = Object.values(s.cards || {}).filter((c) => c.svgPath).length;
+    shows.push({
+      id: s.id,
+      name: s.name || "Untitled Show",
+      createdAt: s.createdAt || 0,
+      productCount: (s.lots || []).length,
+      cardCount: readyCards,
+    });
+  }
+  return shows.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /**
@@ -95,25 +147,82 @@ export function saveLibrary(items) {
 }
 
 /**
- * Saves an SVG string to data/cards/<cardId>.svg and returns its public URL path.
+ * Returns every available overlay card across library.json, all saved shows, and the live tray,
+ * deduplicated by normalized title so repeated test runs don't clutter the library.
+ * @returns {object[]}
+ */
+export function listAllOverlays() {
+  const byId = new Map();
+  for (const item of getLibrary()) {
+    if (item?.id && item?.svgPath) byId.set(item.id, { ...item, approved: true, origin: "library" });
+  }
+  for (const s of listShows()) {
+    const full = getShow(s.id);
+    for (const c of Object.values(full?.cards || {})) {
+      if (c?.id && c?.svgPath && !byId.has(c.id)) {
+        byId.set(c.id, { ...c, showId: s.id, origin: s.name || "show" });
+      }
+    }
+  }
+  for (const t of state.tray || []) {
+    if (t?.id && t?.svgPath && !byId.has(t.id)) {
+      byId.set(t.id, { ...t, approved: true, origin: "live" });
+    }
+  }
+
+  // Deduplicate by normalized title (prefer approved / library items)
+  const byTitle = new Map();
+  for (const item of byId.values()) {
+    const norm = String(item.title || item.id).trim().toLowerCase();
+    const existing = byTitle.get(norm);
+    if (!existing || (item.approved && !existing.approved)) {
+      byTitle.set(norm, item);
+    }
+  }
+  return [...byTitle.values()];
+}
+
+/**
+ * Removes an overlay card from library.json, the live tray, AND all saved shows so it never resurfaces.
+ * @param {string} cardId
+ */
+export function removeOverlay(cardId) {
+  const lib = getLibrary().filter((c) => c.id !== cardId);
+  saveLibrary(lib);
+  state.tray = (state.tray || []).filter((t) => t.id !== cardId);
+  if (state.onAir?.cardId === cardId) state.onAir = null;
+
+  for (const s of listShows()) {
+    const full = getShow(s.id);
+    if (!full?.cards?.[cardId]) continue;
+    delete full.cards[cardId];
+    for (const [lotId, cid] of Object.entries(full.cardByLot || {})) {
+      if (cid === cardId) delete full.cardByLot[lotId];
+    }
+    saveShow(full);
+  }
+}
+
+/**
+ * Saves an SVG string to data/cards/<cardId>.svg and returns its cache-busted public URL path.
  * @param {string} cardId
  * @param {string} svg
  * @returns {string}
  */
 export function saveCardSvg(cardId, svg) {
   writeFileSync(path.join(CARDS_DIR, `${cardId}.svg`), svg, "utf8");
-  return `/cards/${cardId}.svg`;
+  return `/cards/${cardId}.svg?v=${Date.now()}`;
 }
 
 /**
- * Saves a base64 PNG photo to data/cards/<cardId>.png and returns its public URL path.
+ * Saves a base64 PNG photo to data/cards/<cardId>.png and returns its cache-busted public URL path.
  * @param {string} cardId
  * @param {string} b64
  * @returns {string}
  */
 export function saveCardPhoto(cardId, b64) {
   writeFileSync(path.join(CARDS_DIR, `${cardId}.png`), Buffer.from(b64, "base64"));
-  return `/cards/${cardId}.png`;
+  return `/cards/${cardId}.png?v=${Date.now()}`;
 }
 
 /**
@@ -131,16 +240,17 @@ export function getCardAssetPath(filename) {
  * @returns {object}
  */
 export function getSnapshot() {
-  const show = getShow();
   return {
     currentShowId: state.currentShowId,
     currentLotId: state.currentLotId,
     onAir: state.onAir,
+    overlayConfig: state.overlayConfig,
     jobs: state.jobs,
     tray: state.tray,
-    pingText: state.pingText,
-    show,
+    show: sanitizeShowForClient(getShow()),
+    shows: listShows(),
     library: getLibrary(),
+    allOverlays: listAllOverlays(),
   };
 }
 
@@ -151,9 +261,11 @@ export function getSnapshot() {
 export function addSseClient(res) {
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
+    "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
   });
+  res.flushHeaders?.();
   res.write(`data: ${JSON.stringify(getSnapshot())}\n\n`);
   sseClients.add(res);
   res.on("close", () => sseClients.delete(res));

@@ -10,17 +10,22 @@ import {
   getLibrary,
   getShow,
   getSnapshot,
+  listAllOverlays,
   makeId,
+  removeOverlay,
   saveLibrary,
   saveShow,
   state,
 } from "./src/store.mjs";
 import { checkEspressoKey } from "./src/f13.mjs";
 import { parseLotsInput } from "./src/csvImport.mjs";
-import { researchLotFacts } from "./src/research.mjs";
-import { routeLiveAsk, writeF13Request } from "./src/requestWriter.mjs";
+import { fetchVerifiedReferenceImage, researchLotFacts, searchLotSources } from "./src/research.mjs";
+import { mapFactsToLabels, routeLiveAsk, writeF13Request } from "./src/requestWriter.mjs";
 import { enqueueDrawJob } from "./src/jobs.mjs";
 import { ensureSeedLibrary } from "./src/librarySeed.mjs";
+import { isGradiumConfigured, transcribeGradiumAudio } from "./src/gradium.mjs";
+import { checkClickHouseHealth, getAnalyticsSummary, recordEvent } from "./src/clickhouse.mjs";
+import { identifySnappedProduct, verifyPhotoMatchesProduct } from "./src/llm.mjs";
 
 loadEnv();
 ensureSeedLibrary();
@@ -33,6 +38,11 @@ const SAMPLES_DIR = path.join(getRootDir(), "samples");
 app.use(express.json({ limit: "12mb" }));
 app.use(express.static(PUBLIC_DIR));
 app.use("/samples", express.static(SAMPLES_DIR));
+
+// Favicon (eliminates 404 console noise)
+app.get("/favicon.ico", (_req, res) => {
+  res.type("image/svg+xml").send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#6C55F5"/><text x="16" y="22" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="18" fill="#fff">C</text></svg>`);
+});
 
 // Pages
 app.get("/", (_req, res) => res.sendFile(path.join(PUBLIC_DIR, "index.html")));
@@ -50,9 +60,9 @@ app.get("/cards/:file", (req, res) => {
 app.get("/api/events", (req, res) => addSseClient(res));
 app.get("/api/state", (_req, res) => res.json(getSnapshot()));
 
-// Health & LAN IP (for QR / phone remote)
+// Health & LAN IP (for QR / phone remote + all 5 partner tech statuses)
 app.get("/api/health", async (_req, res) => {
-  const f13 = await checkEspressoKey();
+  const [f13, ch] = await Promise.all([checkEspressoKey(), checkClickHouseHealth()]);
   res.json({
     ok: true,
     port: PORT,
@@ -63,19 +73,91 @@ app.get("/api/health", async (_req, res) => {
       espresso: f13.ok,
       gemini: Boolean(process.env.GEMINI_API_KEY),
       tavily: Boolean(process.env.TAVILY_API_KEY),
+      gradium: isGradiumConfigured(),
+      clickhouse: ch.ok,
+      clickhouseConfigured: ch.configured,
     },
   });
 });
 
-// Import CSV or pasted list → show with lots
+// Gradium Realtime STT Voice Cue: mic PCM → Gradium ASR → library hit or live F13 vector card in Ready Tray
+app.post("/api/voice/cue", async (req, res) => {
+  const { pcmBase64, language } = req.body || {};
+  if (!pcmBase64) return res.status(400).json({ ok: false, error: "No audio recorded." });
+
+  try {
+    const show = getShow();
+    const keywords = (show?.lots || []).flatMap((l) => String(l.title || "").split(/\s+/)).filter((w) => w.length >= 4);
+    const stt = await transcribeGradiumAudio(pcmBase64, { language, keywords });
+    if (!stt.ok || !stt.transcript) {
+      return res.status(422).json({ ok: false, error: stt.reason || "Could not transcribe audio." });
+    }
+
+    const question = stt.transcript;
+    const library = getLibrary();
+    const route = await routeLiveAsk(question, library);
+
+    if (route.matchId) {
+      const hit = library.find((c) => c.id === route.matchId);
+      const trayItem = { ...hit, question, source: "voice", status: "ready", createdAt: Date.now() };
+      state.tray = [trayItem, ...state.tray.filter((t) => t.id !== hit.id)].slice(0, 10);
+      recordEvent({ kind: "voice_cue", product_id: hit.id, product_title: hit.title, label: question, source: "gradium_stt" });
+      broadcast();
+      return res.json({ ok: true, transcript: question, instant: true, item: trayItem });
+    }
+
+    const cardId = makeId("voice");
+    const trayItem = {
+      id: cardId,
+      lotId: null,
+      title: route.title,
+      question,
+      kind: route.kind,
+      request: route.request,
+      source: "voice",
+      svgPath: null,
+      photoPath: null,
+      labels: [],
+      status: "queued",
+      approved: true,
+      createdAt: Date.now(),
+    };
+    state.tray = [trayItem, ...state.tray].slice(0, 10);
+    recordEvent({ kind: "voice_cue", product_id: cardId, product_title: route.title, label: question, source: "gradium_stt" });
+    broadcast();
+
+    const job = enqueueDrawJob({
+      cardId,
+      lotId: null,
+      kind: route.kind,
+      request: route.request,
+      labels: route.labels,
+      language: route.language,
+      addToTray: true,
+    });
+
+    res.json({ ok: true, transcript: question, instant: false, item: trayItem, job });
+  } catch (err) {
+    console.error("Voice cue failed:", err);
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+// ClickHouse Real-Time Live-Show Analytics
+app.get("/api/analytics", async (_req, res) => {
+  const summary = await getAnalyticsSummary();
+  res.json({ ok: true, ...summary });
+});
+
+// Import CSV or pasted list → show with products
 app.post("/api/shows/import", (req, res) => {
   const { name, text } = req.body || {};
   const lots = parseLotsInput(text);
-  if (!lots.length) return res.status(400).json({ ok: false, error: "No lots found in input." });
+  if (!lots.length) return res.status(400).json({ ok: false, error: "No products found in input." });
 
   const show = {
     id: makeId("show"),
-    name: String(name || "Coin Live Show").trim(),
+    name: String(name || "Live Show").trim(),
     createdAt: Date.now(),
     lots,
     factsByLot: {},
@@ -89,15 +171,60 @@ app.post("/api/shows/import", (req, res) => {
   res.json({ ok: true, show });
 });
 
-// Attach a real coin photo (data URI) to a lot for F13 image input
-app.post("/api/lots/:id/image", (req, res) => {
+// Switch between previously saved shows
+app.post("/api/shows/:id/select", (req, res) => {
+  const show = getShow(req.params.id);
+  if (!show) return res.status(404).json({ ok: false, error: "Show not found" });
+  state.currentShowId = show.id;
+  state.currentLotId = show.lots?.[0]?.id || null;
+  broadcast();
+  res.json({ ok: true, show });
+});
+
+// Attach or remove a real product photo (with Gemini Vision mismatch guardrail!)
+app.post("/api/lots/:id/image", async (req, res) => {
   const show = getShow();
   const lot = show?.lots.find((l) => l.id === req.params.id);
-  if (!lot) return res.status(404).json({ ok: false, error: "Lot not found" });
-  lot.imageDataUri = req.body?.image || null;
+  if (!lot) return res.status(404).json({ ok: false, error: "Product not found" });
+
+  const img = req.body?.image || null;
+  lot.imageDataUri = img;
+  lot.photoWarning = null;
+
+  if (img) {
+    const check = await verifyPhotoMatchesProduct(lot, img);
+    if (!check.matches) {
+      lot.photoWarning = { detected: check.detected, reason: check.reason };
+    }
+  }
+
   saveShow(show);
   broadcast();
-  res.json({ ok: true });
+  res.json({ ok: true, photoWarning: lot.photoWarning });
+});
+
+// Save product condition/grade/packaging/flaws spec (updates OBS live if on air!)
+app.post("/api/lots/:id/condition", (req, res) => {
+  const show = getShow();
+  const lot = show?.lots.find((l) => l.id === req.params.id);
+  if (!lot) return res.status(404).json({ ok: false, error: "Product not found" });
+
+  const b = req.body || {};
+  lot.spec = {
+    state: String(b.state || "").slice(0, 30),
+    grade: String(b.grade || "").slice(0, 30),
+    packaging: String(b.packaging || "").slice(0, 30),
+    flaws: Array.isArray(b.flaws) ? b.flaws.map((f) => String(f).slice(0, 40)).slice(0, 6) : [],
+    flawNote: String(b.flawNote || "").trim().slice(0, 80),
+  };
+  saveShow(show);
+
+  const cardId = show.cardByLot?.[lot.id];
+  if (state.onAir && cardId && state.onAir.cardId === cardId) {
+    state.onAir.spec = lot.spec;
+  }
+  broadcast();
+  res.json({ ok: true, spec: lot.spec });
 });
 
 // Select active lot
@@ -110,18 +237,63 @@ app.post("/api/lots/:id/select", (req, res) => {
   res.json({ ok: true, currentLotId: lot.id });
 });
 
-// Prep a single lot: research (Tavily + Gemini) → F13 request → non-blocking draw job
+// Prep a single product: auto-reuse approved library overlay if present, else Tavily (+ verified web photo) → F13
 app.post("/api/lots/:id/prepare", async (req, res) => {
   const show = getShow();
   const lot = show?.lots.find((l) => l.id === req.params.id);
-  if (!lot) return res.status(404).json({ ok: false, error: "Lot not found" });
+  if (!lot) return res.status(404).json({ ok: false, error: "Product not found" });
 
   const language = req.body?.language === "de" ? "de" : "en";
   const usePhoto = Boolean(req.body?.photo);
+  const forceRedraw = Boolean(req.body?.forceRedraw);
 
   try {
-    const facts = await researchLotFacts(lot);
-    const f13Spec = await writeF13Request(lot, facts, { language, hasImage: Boolean(lot.imageDataUri) });
+    const { facts, images } = await researchLotFacts(lot);
+
+    // 1) Auto-reuse an existing approved library overlay if the exact product was already drawn!
+    if (!forceRedraw && !lot.imageDataUri) {
+      const normTitle = lot.title.trim().toLowerCase();
+      const existing = listAllOverlays().find(
+        (c) => c.approved !== false && c.svgPath && String(c.title || "").trim().toLowerCase() === normTitle
+      );
+      if (existing) {
+        const factLabelMap = existing.labels?.length ? await mapFactsToLabels(facts, existing.labels) : {};
+        const card = {
+          id: existing.id,
+          lotId: lot.id,
+          title: lot.title,
+          kind: existing.kind || "drawing",
+          request: existing.request || lot.title,
+          labelsRequested: true,
+          language,
+          photoRequested: false,
+          usedInputImage: Boolean(existing.usedInputImage),
+          svgPath: existing.svgPath,
+          photoPath: existing.photoPath || null,
+          labels: existing.labels || [],
+          factLabelMap,
+          status: "ready",
+          approved: true,
+          drawMs: existing.drawMs || 0,
+          reusedFromLibrary: true,
+          error: null,
+        };
+        show.factsByLot[lot.id] = facts;
+        show.cards[card.id] = card;
+        show.cardByLot[lot.id] = card.id;
+        saveShow(show);
+        broadcast();
+        return res.json({ ok: true, reused: true, facts, card });
+      }
+    }
+
+    // 2) Auto web reference image (verified by Gemini Vision) when no manual photo is attached
+    let inputImage = lot.imageDataUri || null;
+    if (!inputImage && images?.length) {
+      inputImage = await fetchVerifiedReferenceImage(lot, images);
+    }
+
+    const f13Spec = await writeF13Request(lot, facts, { language, hasImage: Boolean(inputImage) });
 
     const cardId = show.cardByLot[lot.id] || makeId("card");
     const card = {
@@ -133,7 +305,7 @@ app.post("/api/lots/:id/prepare", async (req, res) => {
       labelsRequested: f13Spec.labels,
       language: f13Spec.language,
       photoRequested: usePhoto,
-      usedInputImage: Boolean(lot.imageDataUri),
+      usedInputImage: Boolean(inputImage),
       svgPath: null,
       photoPath: null,
       labels: [],
@@ -157,26 +329,26 @@ app.post("/api/lots/:id/prepare", async (req, res) => {
       labels: card.labelsRequested,
       language: card.language,
       photo: usePhoto,
-      image: lot.imageDataUri || undefined,
+      image: inputImage || undefined,
       facts,
     });
 
-    res.json({ ok: true, facts, card, job });
+    res.json({ ok: true, reused: false, usedWebImage: Boolean(!lot.imageDataUri && inputImage), facts, card, job });
   } catch (err) {
-    console.error("Prepare lot failed:", err);
+    console.error("Prepare product failed:", err);
     res.status(500).json({ ok: false, error: String(err.message || err) });
   }
 });
 
-// Approve card
+// Approve card (supports approving cards from any show, auto-saves to library)
 app.post("/api/cards/:id/approve", (req, res) => {
-  const show = getShow();
+  const show = getShow(req.body?.showId || state.currentShowId);
   const card = show?.cards?.[req.params.id];
   if (!card) return res.status(404).json({ ok: false, error: "Card not found" });
   card.approved = true;
   saveShow(show);
 
-  if (req.body?.saveToLibrary && card.svgPath) {
+  if (req.body?.saveToLibrary !== false && card.svgPath) {
     const lib = getLibrary();
     if (!lib.some((c) => c.id === card.id)) {
       lib.unshift({ ...card, tags: [card.title, card.kind, ...(card.labels || [])] });
@@ -260,6 +432,7 @@ app.post("/api/ask", async (req, res) => {
         createdAt: Date.now(),
       };
       state.tray = [trayItem, ...state.tray.filter((t) => t.id !== hit.id)].slice(0, 10);
+      recordEvent({ kind: "ask_library", product_id: hit.id, product_title: hit.title, label: question, source: "library" });
       broadcast();
       return res.json({ ok: true, instant: true, item: trayItem });
     }
@@ -300,6 +473,124 @@ app.post("/api/ask", async (req, res) => {
   }
 });
 
+// Live Camera Snap (Phone Remote / Console): Gemini names it first (~0.8s) + F13 vectorizes in <7s
+app.post("/api/ask-photo", async (req, res) => {
+  const image = req.body?.image;
+  const fallbackTitle = `Snap ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  const rawTitle = String(req.body?.title || "").trim();
+  const useAutoName = !rawTitle || /^live camera snap$/i.test(rawTitle);
+  const language = req.body?.language === "de" ? "de" : "en";
+  if (typeof image !== "string" || !/^data:image\/(png|jpeg|webp|gif);base64,/.test(image)) {
+    return res.status(400).json({ ok: false, error: "Valid image photo required." });
+  }
+
+  let title = rawTitle || fallbackTitle;
+  if (useAutoName) {
+    title = await Promise.race([
+      identifySnappedProduct(image),
+      new Promise((r) => setTimeout(() => r(fallbackTitle), 3500)),
+    ]);
+  }
+  title = String(title || fallbackTitle).slice(0, 60);
+
+  const cardId = makeId("snap");
+  const request = String(req.body?.request || `a clean studio vector drawing of a ${title}, isolated on a plain white background, no person, no hands, with key product parts labelled`).trim();
+  const trayItem = {
+    id: cardId,
+    lotId: null,
+    title,
+    question: title,
+    kind: "drawing",
+    request,
+    source: "snap",
+    svgPath: null,
+    photoPath: null,
+    labels: [],
+    status: "queued",
+    approved: true,
+    createdAt: Date.now(),
+  };
+  state.tray = [trayItem, ...state.tray].slice(0, 10);
+  recordEvent({ kind: "camera_snap", product_id: cardId, product_title: title, source: "snap" });
+  broadcast();
+
+  // Upgrade rough phone snap with a crisp verified studio web photo when Tavily finds one
+  let refImage = image;
+  if (useAutoName && title && !title.startsWith("Snap ")) {
+    try {
+      const { images } = await searchLotSources({ title, category: "Product" });
+      const studioImg = await fetchVerifiedReferenceImage({ title, category: "Product" }, images);
+      if (studioImg) refImage = studioImg;
+    } catch {}
+  }
+
+  const job = enqueueDrawJob({
+    cardId,
+    lotId: null,
+    kind: "drawing",
+    request,
+    labels: true,
+    language,
+    image: refImage,
+    addToTray: true,
+  });
+
+  res.json({ ok: true, item: trayItem, job });
+});
+
+// OBS overlay layout, macro-zoom toggle, and live vector stamp (SOLD! / RARE / AUTHENTIC)
+app.post("/api/overlay/config", (req, res) => {
+  const { layout, zoom, stamp } = req.body || {};
+  if (["top-right", "top-left", "bottom-left", "sticker", "portrait"].includes(layout)) {
+    state.overlayConfig.layout = layout;
+  }
+  if (typeof zoom === "boolean") state.overlayConfig.zoom = zoom;
+  if (stamp !== undefined) {
+    state.overlayConfig.stamp = stamp ? String(stamp).slice(0, 24) : null;
+  }
+  broadcast();
+  res.json({ ok: true, overlayConfig: state.overlayConfig });
+});
+
+// Dismiss a tray item or remove an overlay from the library
+app.delete("/api/overlays/:id", (req, res) => {
+  removeOverlay(req.params.id);
+  broadcast();
+  res.json({ ok: true });
+});
+
+// Toggle live condition spec directly on whatever is ON AIR (works even across multiple units of the same product!)
+app.post("/api/air/spec", (req, res) => {
+  const b = req.body || {};
+  const spec = {
+    state: String(b.state || "").slice(0, 30),
+    grade: String(b.grade || "").slice(0, 30),
+    packaging: String(b.packaging || "").slice(0, 30),
+    flaws: Array.isArray(b.flaws) ? b.flaws.map((f) => String(f).slice(0, 40)).slice(0, 6) : [],
+    flawNote: String(b.flawNote || "").trim().slice(0, 80),
+  };
+  if (state.onAir) state.onAir.spec = spec;
+  const show = getShow();
+  const lot = show?.lots?.find((l) => l.id === state.currentLotId);
+  if (lot) {
+    lot.spec = spec;
+    saveShow(show);
+  }
+  broadcast();
+  res.json({ ok: true, spec });
+});
+
+// Toggle live SVG flaw-part tinting (recolors the exact F13 vector component red/amber on OBS!)
+app.post("/api/air/flaw-parts", (req, res) => {
+  if (!state.onAir) return res.status(400).json({ ok: false, error: "Nothing is ON AIR right now." });
+  const parts = Array.isArray(req.body?.flawParts)
+    ? req.body.flawParts.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+    : [];
+  state.onAir.flawParts = parts;
+  broadcast();
+  res.json({ ok: true, flawParts: parts });
+});
+
 // Put card or highlight on air (or hide with cardId: null)
 app.post("/api/air", (req, res) => {
   const body = req.body;
@@ -319,6 +610,9 @@ app.post("/api/air", (req, res) => {
     return res.status(403).json({ ok: false, error: "Approve card before putting it on air." });
   }
 
+  const lot = showCard ? show.lots.find((l) => l.id === showCard.lotId) : null;
+
+  const sameCard = state.onAir?.cardId === body.cardId;
   state.onAir = {
     cardId: body.cardId,
     svgUrl: body.svgUrl || card?.svgPath || `/cards/${body.cardId}.svg`,
@@ -326,12 +620,22 @@ app.post("/api/air", (req, res) => {
     caption: body.caption || "",
     title: body.title || card?.title || "Co-host",
     isIllustration: Boolean(body.isIllustration ?? card?.photoPath),
+    spec: body.spec || (sameCard ? state.onAir?.spec : null) || lot?.spec || null,
+    labels: card?.labels || (sameCard ? state.onAir?.labels : []) || [],
+    flawParts: Array.isArray(body.flawParts) ? body.flawParts : sameCard ? state.onAir?.flawParts || [] : [],
   };
+  recordEvent({
+    kind: body.highlight ? "highlight" : "show_card",
+    product_id: body.cardId,
+    product_title: state.onAir.title,
+    label: body.highlight || "",
+    source: "live",
+  });
   broadcast();
   res.json({ ok: true, onAir: state.onAir });
 });
 
-// Next lot in run of show
+// Next / Previous product in run of show
 app.post("/api/next", (_req, res) => {
   const show = getShow();
   if (!show?.lots?.length) return res.json({ ok: false, error: "No show loaded" });
@@ -340,6 +644,16 @@ app.post("/api/next", (_req, res) => {
   state.currentLotId = nextLot.id;
   broadcast();
   res.json({ ok: true, currentLotId: nextLot.id });
+});
+
+app.post("/api/prev", (_req, res) => {
+  const show = getShow();
+  if (!show?.lots?.length) return res.json({ ok: false, error: "No show loaded" });
+  const idx = show.lots.findIndex((l) => l.id === state.currentLotId);
+  const prevLot = show.lots[(idx - 1 + show.lots.length) % show.lots.length];
+  state.currentLotId = prevLot.id;
+  broadcast();
+  res.json({ ok: true, currentLotId: prevLot.id });
 });
 
 // Phase 1 test ping (kept harmlessly for diagnostics)

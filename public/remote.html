@@ -8,33 +8,82 @@
 </head>
 <body>
   <main class="wrap">
+    <!-- FIXED TOP BAR -->
     <header class="top">
-      <div class="brand">Co-host Remote</div>
-      <span id="airPill" class="pill">OFF AIR</span>
+      <div class="brand">Co-host <span id="connBadge" style="font-size:11px;font-weight:600;color:#5F5D55">● Connecting…</span></div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button id="btnZoomToggle" class="pill" type="button" style="cursor:pointer">🔍 3× ON</button>
+        <span id="airPill" class="pill">OFF AIR</span>
+      </div>
     </header>
 
-    <section class="lot-box">
-      <div class="lot-label">Active Lot</div>
-      <div id="lotTitle" class="lot-title">Connecting…</div>
+    <div id="errBanner" class="err-banner" hidden></div>
+
+    <!-- FIXED 3-TAB BAR -->
+    <nav class="tabs">
+      <button id="tabShow" class="tab-btn active" type="button">Show</button>
+      <button id="tabAsk" class="tab-btn" type="button">Ask Co-host</button>
+      <button id="tabLib" class="tab-btn" type="button">Library</button>
+    </nav>
+
+    <!-- TAB 1: SHOW LINEUP (product switcher at top + 1-4 highlights + collapsible Spec & Flaws) -->
+    <section id="paneShow" class="tab-pane active">
+      <div class="lot-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+          <span class="lot-label">Active Product</span>
+          <select id="remoteProductSelect" style="max-width:65%;font-size:12px;padding:3px 6px;border-radius:7px;border:1px solid #D3D0C4;background:#fff"></select>
+        </div>
+        <div id="productTitle" class="lot-title">Connecting…</div>
+        <div id="specPills" class="spec-pills"></div>
+        <div id="airDetail" class="sub-status"></div>
+      </div>
+
+      <div class="pane-scroll">
+        <div id="factsBox" style="display:flex;flex-direction:column;gap:7px"></div>
+
+        <details id="specDrawer" class="spec-drawer">
+          <summary>Spec, Flaws &amp; 🔴 Red Spot Marker ▾</summary>
+          <div id="remoteSpecBox"></div>
+        </details>
+      </div>
     </section>
 
-    <div class="grid-2">
-      <button id="btnShow" class="btn btn-primary">Show Card</button>
-      <button id="btnHide" class="btn btn-red">Hide</button>
-    </div>
+    <!-- TAB 2: ASK CO-HOST (Voice / Snap / Text + searchable recent cards with Show/Hide/Delete) -->
+    <section id="paneAsk" class="tab-pane">
+      <div class="grid-2" style="flex-shrink:0">
+        <button id="btnVoice" class="btn btn-yellow" style="justify-content:center" type="button">🎙️ Voice</button>
+        <label class="btn btn-snap" style="cursor:pointer">
+          📸 Snap
+          <input id="snapInput" type="file" accept="image/*" capture="environment" hidden />
+        </label>
+      </div>
 
-    <section id="factsBox" class="facts"></section>
-
-    <button id="btnNext" class="btn">Next Lot →</button>
-
-    <section class="lot-box">
-      <div class="lot-label" style="margin-bottom:8px">Ask Co-host Live</div>
       <form id="askForm" class="ask-row">
-        <input id="askInput" class="input" placeholder="e.g. map of German mints" />
-        <button class="btn btn-primary" style="width:auto;padding:12px 16px" type="submit">Go</button>
+        <input id="askInput" class="input" placeholder="Ask: map of France, 2K vs 1080p…" />
+        <button class="btn btn-primary" style="width:auto;padding:9px 14px" type="submit">Go</button>
       </form>
-      <div id="trayBox" class="facts" style="margin-top:10px"></div>
+
+      <input id="askSearch" class="input" style="flex-shrink:0" placeholder="Filter recent cards…" />
+      <div id="trayBox" class="pane-scroll"></div>
     </section>
+
+    <!-- TAB 3: OVERLAY LIBRARY (all saved overlays, searchable, Show/Hide/Delete) -->
+    <section id="paneLib" class="tab-pane">
+      <input id="libSearch" class="input" style="flex-shrink:0" placeholder="Search all saved overlays…" />
+      <div id="libBox" class="pane-scroll"></div>
+    </section>
+
+    <!-- UNIFIED FIXED BOTTOM DOCK ACROSS ALL TABS -->
+    <footer class="dock">
+      <div class="grid-2">
+        <button id="btnPrimaryDock" class="btn btn-primary">Show Product</button>
+        <button id="btnHide" class="btn btn-red">Hide OBS</button>
+      </div>
+      <div id="navDockRow" class="grid-2">
+        <button id="btnPrev" class="btn">← Prev</button>
+        <button id="btnNext" class="btn">Next →</button>
+      </div>
+    </footer>
   </main>
 
   <script type="module" src="/remote.js"></script>

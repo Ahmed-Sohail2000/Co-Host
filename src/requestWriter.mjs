@@ -21,8 +21,8 @@ export async function writeF13Request(lot, facts, opts = {}) {
       "3. chart (e.g. 'bar chart of ...: A 10, B 20' or 'flowchart of ...') — very fast (~2s).",
       "4. diagram (textbook diagram; still set labels: true as safety net).",
       hasImage
-        ? "A real photo of the seller's product IS attached as image input. Ask F13 to draw a clean vector version of this exact product with its key parts labelled."
-        : "No photo is attached. Describe a clean, clear drawing of the product (or infographic) that visually highlights the lot's facts.",
+        ? "A real photo of the seller's product IS attached as image input. Ask F13 to draw ONLY the isolated product on a clean white background (NO human model, NO person, NO face, NO hands) with its key product parts labelled."
+        : "No photo is attached. Describe ONLY the isolated product on a clean white background (NO human model, NO person, NO hands) so F13 labels only product parts.",
       "Keep the request concise (1-2 sentences). Return JSON: { \"kind\": \"drawing|diagram|map|chart\", \"request\": \"...\", \"labels\": true|false }",
     ].join("\n"),
     prompt: `CATEGORY: ${lot.category || "Product"}\nLOT: ${lot.title}\nDescription: ${lot.description || ""}\nLanguage for labels: ${language}\nFACTS:\n${facts.map((f) => `- [${f.key}] ${f.title}: ${f.why}`).join("\n")}`,
@@ -50,10 +50,10 @@ export async function mapFactsToLabels(facts, extractedLabels) {
 
   const result = await generateJson({
     system: [
-      "You map coin lot facts to exact <text> labels extracted from an SVG.",
+      "You map product facts to exact <text> labels extracted from an SVG.",
       "STRICT RULE: You may ONLY choose label strings verbatim from the provided EXTRACTED_LABELS array.",
       "If a fact does not match any extracted label, omit its key or set it to null. NEVER invent a label.",
-      "Return JSON: { \"mapping\": { \"M\": \"exact label from list\", ... } }",
+      "Return JSON: { \"mapping\": { \"1\": \"exact label from list\", ... } }",
     ].join("\n"),
     prompt: `FACTS:\n${facts.map((f) => `${f.key}: ${f.title} (${f.why})`).join("\n")}\n\nEXTRACTED_LABELS:\n${JSON.stringify(extractedLabels)}`,
     temperature: 0,
@@ -82,10 +82,11 @@ export async function routeLiveAsk(question, library) {
 
   const result = await generateJson({
     system: [
-      "You are Co-host, a live-shopping AI visual assistant for a coin seller.",
+      "You are Co-host, a live-shopping AI visual assistant for a Whatnot seller across any product category.",
       "First check LIBRARY: if an existing card clearly answers the seller's live request, return its exact id as matchId.",
-      "Otherwise set matchId to null and write a concise, LIVE-FAST F13 Espresso request.",
-      "Tip for speed: prefer 'map of ...', 'bar chart of ...', 'line chart of ...', or 'flowchart of ...' when appropriate (~2-4s); use a drawing with labels: true for physical objects (~16s).",
+      "Otherwise set matchId to null and write a concise, concrete, LIVE-FAST F13 Espresso request.",
+      "IMPORTANT: If the seller's input is conversational or vague (e.g. from voice STT), ALWAYS turn it into a concrete drawable graphic (a map, bar/line chart, flowchart, or labelled product drawing) so F13 never rejects it with 422.",
+      "Tip for speed: prefer 'map of ...', 'bar chart of ...', 'line chart of ...', or 'flowchart of ...' when appropriate (~2-4s); use a drawing with labels: true for physical products (~7-16s).",
       "Return JSON: { \"matchId\": \"id or null\", \"title\": \"Short card title\", \"kind\": \"map|chart|diagram|drawing\", \"request\": \"...\", \"labels\": true|false, \"language\": \"en|de\" }",
     ].join("\n"),
     prompt: `SELLER LIVE REQUEST: ${question}\n\nLIBRARY:\n${JSON.stringify(libSummary, null, 2)}`,

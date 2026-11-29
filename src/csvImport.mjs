@@ -52,10 +52,10 @@ export function parseLotsInput(text) {
 
   if (!looksLikeCsv) {
     return lines.map((line) => ({
-      id: makeId("lot"),
+      id: makeId("prod"),
       title: line.replace(/^[-*•\d.)\s]+/, "").trim(),
       description: "",
-      category: "Coins",
+      category: "Product",
       condition: "",
       priceFormat: "",
       notes: "",
@@ -71,13 +71,13 @@ export function parseLotsInput(text) {
     headers.forEach((h, idx) => {
       raw[h || `col_${idx}`] = vals[idx] || "";
     });
-    const title = pick(raw, ["title", "name", "productname", "itemname", "lot", "lottitle"]) || vals[0] || `Lot ${i}`;
+    const title = pick(raw, ["title", "name", "productname", "itemname", "lot", "lottitle"]) || vals[0] || `Product ${i}`;
     if (!title.trim()) continue;
     lots.push({
-      id: makeId("lot"),
+      id: makeId("prod"),
       title: title.trim(),
       description: pick(raw, ["description", "desc", "details"]),
-      category: pick(raw, ["category", "subcategory"]) || "Coins",
+      category: pick(raw, ["category", "subcategory"]) || "Product",
       condition: pick(raw, ["condition", "grade", "quality"]),
       priceFormat: pick(raw, ["price", "startingbid", "priceformat", "listingtype", "format"]),
       notes: pick(raw, ["notes", "note", "sku", "mint", "year"]),

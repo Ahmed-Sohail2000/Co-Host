@@ -49,28 +49,38 @@ export async function callEspresso({ request, labels = false, language, photo = 
   lastCallAt = Date.now();
 
   const text = String(request || "").slice(0, 8000);
-  const hasImage = typeof image === "string" && /^data:image\/(png|jpeg|webp|gif);base64,/.test(image);
-  const content = hasImage
-    ? [{ type: "text", text }, { type: "image_url", image_url: { url: image } }]
-    : text;
+  let hasImage = typeof image === "string" && /^data:image\/(png|jpeg|webp|gif);base64,/.test(image);
 
-  const body = { model: "espresso", messages: [{ role: "user", content }] };
-  if (labels) body.labels = true;
-  if (language && language !== "en") body.language = language;
-  if (photo) body.photo = true;
+  const buildBody = (useImg) => {
+    const content = useImg
+      ? [{ type: "text", text }, { type: "image_url", image_url: { url: image } }]
+      : text;
+    const body = { model: "espresso", messages: [{ role: "user", content }] };
+    if (labels) body.labels = true;
+    if (language && language !== "en") body.language = language;
+    if (photo) body.photo = true;
+    return body;
+  };
 
   const t0 = Date.now();
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await fetch(API_URL, {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(buildBody(hasImage)),
         signal: AbortSignal.timeout(300_000),
       });
       const json = await res.json().catch(() => ({}));
-      if (res.status === 429 && attempt === 0) {
+      if (res.status === 429 && attempt < 2) {
         await sleep((Number(res.headers.get("retry-after")) || 1) * 1000);
+        continue;
+      }
+      // If a multimodal image request fails (e.g. bad/oversized web photo), retry cleanly text-only!
+      if (!res.ok && hasImage && [400, 413, 422, 502, 504].includes(res.status) && attempt < 2) {
+        console.warn(`F13 image request returned ${res.status}; falling back to text-only.`);
+        hasImage = false;
+        await sleep(700);
         continue;
       }
       if ((res.status === 502 || res.status === 504) && attempt === 0) {
