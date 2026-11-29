@@ -90,7 +90,13 @@ export function saveSessionState() {
  */
 export function getShow(showId = state.currentShowId) {
   if (!showId) return null;
-  return readJson(path.join(SHOWS_DIR, `${showId}.json`), null);
+  const baseFull = path.resolve(SHOWS_DIR);
+  const target = path.join(baseFull, `${showId}.json`);
+  const rel = path.relative(baseFull, target);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error("Invalid file path");
+  }
+  return readJson(target, null);
 }
 
 /**
