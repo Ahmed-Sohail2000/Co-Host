@@ -1,4 +1,5 @@
 import express from "express";
+import helmet from "helmet";
 import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -35,6 +36,7 @@ const PORT = Number(process.env.PORT || 3013);
 const PUBLIC_DIR = path.join(getRootDir(), "public");
 const SAMPLES_DIR = path.join(getRootDir(), "samples");
 
+app.use(helmet());
 app.use(express.json({ limit: "12mb" }));
 app.use((req, res, next) => {
   if (req.path === "/" || req.path === "/overlay" || req.path === "/remote" || /\.(html|css|js)$/i.test(req.path)) {
