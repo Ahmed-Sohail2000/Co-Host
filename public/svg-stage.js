@@ -50,6 +50,25 @@ function animateViewBox(svg, target, duration = 380) {
   animTimers.set(svg, requestAnimationFrame(step));
 }
 
+function buildValidatedUrl(baseUrl) {
+  try {
+    if (baseUrl.includes("/../") || /\/%2e%2e\//i.test(baseUrl) || baseUrl.endsWith("/..")) {
+      throw new Error("Invalid path");
+    }
+    const url = new URL(baseUrl, window.location.origin);
+    const allowedDomains = [window.location.hostname];
+    if (!allowedDomains.includes(url.hostname)) {
+      throw new Error("Invalid host");
+    }
+    if (!["http:", "https:"].includes(url.protocol)) {
+      throw new Error("Invalid protocol");
+    }
+    return url.href;
+  } catch {
+    throw new Error("Invalid URL");
+  }
+}
+
 /**
  * Fetches an SVG from url (with cache-busting support via ?v=...) and renders it inline.
  * @param {HTMLElement} container
@@ -70,7 +89,7 @@ export async function renderSvgInto(container, svgUrl) {
 
   let raw = svgCache.get(svgUrl);
   if (!raw) {
-    const res = await fetch(svgUrl);
+    const res = await fetch(buildValidatedUrl(svgUrl));
     if (!res.ok) throw new Error(`Failed to load SVG (${res.status})`);
     raw = await res.text();
     if (svgCache.size > 40) svgCache.clear();
