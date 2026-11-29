@@ -1,238 +1,233 @@
-# Co-host: every live seller deserves a co-host
+# Co-host
 
-> An AI co-host for live shopping. Co-host turns every lot into a precise, labelled **F13 Espresso** vector card, puts it on stream through OBS, zooms losslessly onto the exact detail a buyer cares about, and draws new cards live from the seller's voice or a phone snap.
+Co-host is an AI co-host for live-shopping sellers. A seller on Whatnot or TikTok Shop runs the whole show alone: they hold the item, talk, run the auction and read chat at the same time. When a buyer asks "which mint mark is that?", the phone camera can't show a 2 mm letter on a coin, and the question scrolls away. Co-host puts a clean, labelled picture of the exact detail on stream, on cue.
 
-Built at **Big Berlin Hack (28–29 Nov 2026)** for the **F13 track**, with Google DeepMind Gemini, Tavily, Gradium, ClickHouse and Aikido.
+Nobody draws these cards by hand. Before the show, Co-host researches every lot, writes a request for **F13 Espresso**, and gets back a labelled vector card the seller approves. During the show, one key press zooms the card onto the label a buyer asked about. New pictures ("show a map of the German mints") come in by voice from the seller's phone and go on air after one tap.
 
-![Co-host console](docs/screenshots/01-console.png)
+**▶ 2-minute demo:** _add Loom link_
 
-**2-minute video:** _add link_ · **Pitch and business case:** [docs](https://claude.ai/artifact/QzNdxqtHprSTkEbuUcUJcQ)
+**Code:** https://github.com/Ahmed-Sohail2000/Co-Host
 
----
+<table>
+  <tr>
+    <th width="50%">The seller's console</th>
+    <th width="50%">On stream, zoomed onto one detail</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/01-console.png" alt="The console: the run of show, the active lot's card, its facts with sources, and the ready tray"></td>
+    <td><img src="docs/screenshots/03-overlay-zoom.png" alt="The OBS overlay zoomed three times onto the 'Rand' label of a 2 euro coin card"></td>
+  </tr>
+  <tr>
+    <td>Import the lots, let Co-host research and draw them, approve each card. The <b>Live</b> view holds the hotkeys, the "Ask Co-host" box and the ready tray.</td>
+    <td>The OBS Browser Source. A fact key (<code>1</code>–<code>4</code>) zooms the F13 card onto "Rand" (edge). It stays sharp, because the card is vector, not pixels.</td>
+  </tr>
+</table>
 
-## The problem
+## Contents
 
-Live sellers on Whatnot, TikTok Shop and YouTube Live run the whole show alone. They hold the product, talk, run the auction and read chat at the same time. Buyers ask "is that the 1st edition?" or "where's the flaw?", the question scrolls away, and people don't bid on what they don't understand. The camera can't show a mint mark sharply, can't cite a source and can't translate.
+1. [How Co-host works](#how-co-host-works)
+2. [One card, start to finish](#one-card-start-to-finish)
+3. [The live show](#the-live-show)
+4. [Why F13 makes this possible](#why-f13-makes-this-possible)
+5. [Trust and security](#trust-and-security)
+6. [What we used](#what-we-used)
+7. [Project layout](#project-layout)
+8. [Running it](#running-it)
+9. [Team](#team)
+10. [Credits](#credits)
 
-The market is large and growing fast. Whatnot alone did more than **$8B** in live sales in 2025, and 1 in 8 of its sellers sell full-time. Trust is the bottleneck: **11%** of online returns are "not as described".
+## How Co-host works
 
-## What Co-host does
-
-| Before the show | During the show |
-|---|---|
-| Import the **Whatnot CSV** of lots | `Space` puts the card on stream through an **OBS Browser Source** |
-| **Tavily** researches each lot, with clickable sources | `1`–`4`: lossless **3× macro zoom** onto a fact's label |
-| **Gemini** writes up to 4 traceable facts plus the F13 request | **Iron Man auto-assemble**: the card builds itself on stream |
-| **F13 Espresso** draws a labelled vector card and an aligned photo | **Photo ↔ Vector wipe**, with labels locked on top |
-| The seller **approves** every card before it can go on air | **Red flaw spots**, condition pills, `SOLD!` / `AUTHENTIC` stamps |
-| | **Phone remote** (QR code): voice cue with **Gradium** STT, camera snap to card |
-| | **ClickHouse** logs every cue, highlight, question and snap |
-
-## How it works
-
-| 1. Prep and approve | 2. On air | 3. Zoom onto the detail |
-|---|---|---|
-| ![Console](docs/screenshots/01-console.png) | ![Card on stream](docs/screenshots/02-overlay-card.png) | ![Macro zoom](docs/screenshots/03-overlay-zoom.png) |
-| Import lots, research, draw, approve | The labelled F13 card on the OBS overlay (German labels) | Press `1`–`4`: the viewBox zooms 3× onto "Rand" and stays sharp |
-
-| 4. Draw live on request | 5. Control it from your phone |
-|---|---|
-| ![Map card](docs/screenshots/04-overlay-map.png) | <img src="docs/screenshots/05-phone-remote.png" width="260" alt="Phone remote" /> |
-| "Show a map of the German mints" becomes an F13 map card, with Berlin highlighted | Show, Ask and Library tabs, voice cue, snap, zoom and flaw markers |
-
-### Workflow
+Every lot goes through the same pipeline before the show. Each step runs as a background job and pushes its status (`queued → drawing → ready → failed`) to every screen over Server-Sent Events, so nothing blocks.
 
 ```mermaid
 flowchart LR
-  CSV[Whatnot CSV / pasted list] --> PREP
-  PHOTO[Phone snap / product photo] --> PREP
-  VOICE[Seller voice] -->|Gradium realtime STT| ROUTE[Gemini routes the cue]
-  subgraph PREP[Prep per lot]
-    T[Tavily: sources] --> G[Gemini: traceable facts + F13 request]
-    G --> F[F13 Espresso: labelled SVG + aligned photo]
-    F --> A[Seller approves]
-  end
-  ROUTE -->|library hit| LIB[(Card library)]
-  ROUTE -->|new picture| F
-  A --> LIB
-  LIB --> STATE[Server state]
-  STATE -->|SSE| CON[Console /]
-  STATE -->|SSE| OVL[OBS overlay /overlay]
-  STATE -->|SSE| REM[Phone remote /remote]
-  STATE --> CH[(ClickHouse cohost_events)]
+    csv["Whatnot CSV<br/>or a pasted list"] --> tavily["Tavily<br/>sources for the lot"]
+    tavily --> gemini["Gemini<br/>up to 4 facts with sources,<br/>plus the F13 request"]
+    gemini --> f13["F13 Espresso<br/>labelled SVG card<br/>(and an aligned photo)"]
+    f13 --> approve["Seller approves"]
+    approve --> library[("Card library")]
+    library --> overlay["OBS overlay<br/>on air"]
 ```
 
-### One live cue, step by step
+| Stage | Who does it | In → out | Code |
+|---|---|---|---|
+| Import | the seller | Whatnot CSV or a pasted list → lots with title, condition, notes | `src/csvImport.mjs` |
+| Research | Tavily | a lot → 4 sources with URLs, plus candidate images | `src/research.mjs` |
+| Write | Gemini (JSON mode) | sources → up to 4 buyer-facing facts, each tied to its source, and one F13 request | `src/llm.mjs`, `src/requestWriter.mjs` |
+| Draw | F13 Espresso | the request → one SVG with real `<text>` labels, optionally a photo in the same frame | `src/f13.mjs`, `src/jobs.mjs` |
+| Map | Gemini, limited to real labels | each fact → one label that exists in the SVG, or none | `src/llm.mjs` |
+| Approve | the seller | the card, the facts and their sources → the library | console |
+| Air | the overlay | the card → OBS, with zoom, captions, stamps and condition pills | `public/svg-stage.js`, `public/overlay.js` |
+
+**The words choose the picture.** F13 draws whatever the request describes, so the request writer picks the wording: "a detailed vector drawing of…" for an item, "map of… with X marked" for places, "bar chart of…: A 12, B 30" for numbers.
+
+## One card, start to finish
+
+One lot from the prebuilt demo show (`data/shows`):
+
+> **2007 Germany 2 Euro Treaty of Rome A** · 50th Anniversary Treaty of Rome commemorative 2 Euro coin · XF · Mint mark A (Berlin)
+
+**The request writer** turned it into this request for F13:
+
+```json
+{
+  "request": "A detailed vector drawing of the 2007 German 2 Euro Treaty of Rome commemorative coin, featuring the Michelangelo-inspired paving design of the Piazza del Campidoglio, the 'A' mint mark, and the 12 stars on the outer ring.",
+  "labels": true,
+  "language": "en"
+}
+```
+
+**F13 drew it in 63 seconds** and returned nine labels: *mint mark A, number 2, outer ring, paving stone, building, outer star, year, flag, flagpole*.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/06-card-treaty-of-rome.png" alt="The F13 card: a 2 euro coin with nine labels, including mint mark A, paving stone and year"></td>
+    <td>
+      <b>The facts were mapped to real labels only.</b> Facts 1, 3 and 4 were tied to <i>paving stone</i>, <i>mint mark A</i> and <i>year</i>. Fact 2 matched no label, so it stays a caption without a zoom.
+      <br><br>
+      <b>On air</b>, pressing <code>3</code> zooms the card onto the "A" with that fact as the caption. The condition pills show <i>New · No Box · Light Scratches</i> from the seller's own notes.
+    </td>
+  </tr>
+</table>
+
+## The live show
+
+During the show the seller never leaves the stream. Everything is a key press, a tap on the phone, or a sentence.
 
 ```mermaid
-sequenceDiagram
-  participant S as Seller (phone)
-  participant R as /remote
-  participant API as server.mjs
-  participant GR as Gradium STT
-  participant GE as Gemini
-  participant F as F13 Espresso
-  participant O as OBS overlay
-  S->>R: hold Voice: "show the edge of the coin"
-  R->>API: POST /api/voice/cue (24 kHz PCM, x-cohost-key)
-  API->>GR: WebSocket stream, label names as keywords
-  GR-->>API: transcript
-  API->>GE: route against SVG labels only
-  alt label exists
-    API-->>O: SSE onAir.highlight = "Rand"; 3x viewBox zoom
-  else new picture
-    API->>F: draw (labels, language, photo)
-    F-->>API: SVG + photo, into the Ready Tray
-  end
-  API->>API: ClickHouse event
+flowchart LR
+    hot["Hotkeys<br/>Space · 1–4 · ← →"] --> state
+    phone["Phone remote<br/>QR code, same Wi-Fi"] --> state
+    voice["Voice cue<br/>Gradium speech-to-text"] --> route{"Library<br/>has it?"}
+    route -->|yes, instant| state
+    route -->|no| draw["F13 draws it<br/>in the background"] --> tray["Ready tray<br/>one tap to air"] --> state
+    state["Server state"] -->|SSE| overlay["OBS overlay"]
+    state -->|SSE| console["Console"]
+    state --> ch[("ClickHouse<br/>what buyers ask about")]
 ```
-
-## Architecture
-
-```
-Whatnot CSV / product photo / seller voice
-        │
-        ▼
-server.mjs (Express 5, one state object, job queue, SSE)
- ├─ src/research.mjs       Tavily: verified sources for every fact
- ├─ src/llm.mjs            Gemini: facts, label mapping, photo checks, cue routing
- ├─ src/requestWriter.mjs  Gemini: writes the F13 request (the kind is chosen by wording)
- ├─ src/f13.mjs, jobs.mjs  F13 Espresso: SVG + aligned photo, background jobs (up to 300 s, 2 req/s)
- ├─ src/gradium.mjs        Gradium realtime STT over WebSocket (24 kHz, 16-bit PCM, 80 ms chunks)
- ├─ src/clickhouse.mjs     ClickHouse cohost_events (MergeTree), in-memory fallback
- ├─ src/security.mjs       SVG sanitiser, remote key, security headers
- └─ src/store.mjs          shows, cards, library (JSON files in data/)
-        │  Server-Sent Events (25 s heartbeat)
-        ├──▶ Console   /          public/index.html, console.js
-        ├──▶ Overlay   /overlay   public/overlay.html, svg-stage.js (zoom, assemble, wipe, flaws)
-        └──▶ Remote    /remote    public/remote.html, remote.js
-```
-
-**Stack:** Node.js 20+ (ES modules), Express 5, Server-Sent Events, plain HTML/CSS/JS with no build step, and an OBS Studio Browser Source. Every API key stays on the server.
-
-**Why F13 matters here:** F13 returns real SVG, with each label as a `<text>` element and a leader line to its part. Co-host reads that structure to find each label's box and anchor. That's what makes lossless zoom, highlighting, flaw spots and the assemble animation possible. A raster image can't do any of this.
-
-## Technology partners
-
-| Partner | What it does in Co-host | Where |
-|---|---|---|
-| **F13 Espresso** | Every vector card, from text or a reference photo; `labels`, `language` (55), `photo` for the Photo ↔ Vector wipe; maps and charts on request | [`src/f13.mjs`](src/f13.mjs), [`src/jobs.mjs`](src/jobs.mjs), [`public/svg-stage.js`](public/svg-stage.js) |
-| **Google DeepMind Gemini** | Traceable facts from sources, F13 request writing, fact → label mapping limited to real labels, photo mismatch checks, voice-cue routing | [`src/llm.mjs`](src/llm.mjs), [`src/requestWriter.mjs`](src/requestWriter.mjs) |
-| **Tavily** | Web research with source URLs for every fact | [`src/research.mjs`](src/research.mjs) |
-| **Gradium** | Realtime speech-to-text for hands-free voice cues | [`src/gradium.mjs`](src/gradium.mjs) |
-| **ClickHouse** | Live-show analytics: cues, highlights, questions, snaps | [`src/clickhouse.mjs`](src/clickhouse.mjs) |
-| **Aikido** | Repository security scan; findings fixed and documented | [`SECURITY.md`](SECURITY.md) |
-
-**Quick check for judges:** `GET /api/health` shows the live status of every partner key. The console sidebar shows the same as coloured dots.
-
-## Getting started
-
-**You need:** Node.js 20+ and API keys for F13 Espresso, Gemini and Tavily. Gradium and ClickHouse are optional, and the app falls back gracefully without them. OBS Studio is optional too: `/overlay?preview=1` works in any browser.
-
-```bash
-git clone https://github.com/Ahmed-Sohail2000/Co-Host.git
-cd Co-Host
-npm install
-cp .env.example .env     # fill in the keys (never commit .env)
-npm run dev
-```
-
-| Open | URL |
-|---|---|
-| Seller console | http://localhost:3014/ |
-| OBS Browser Source (1920×1080) | http://localhost:3014/overlay (preview in a browser: `/overlay?preview=1`) |
-| Phone remote | Scan the QR code in the console sidebar. The phone must be on the same Wi-Fi |
-
-**Demo in 60 seconds:**
-1. Click **Load 5 Demo Products**, or import `samples/whatnot-test-lots.csv`.
-2. Click **Prepare** on a lot, then **Approve** the card.
-3. Go to **Live**: press `Space`, then `1`–`4`, then slide Photo ↔ Vector.
-
-### Environment variables
-
-| Variable | Needed | Purpose |
-|---|---|---|
-| `ESPRESSO_API_KEY` | yes | F13 Espresso (keys last 48 h) |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | yes | Gemini (default `gemini-3-flash-preview`) |
-| `TAVILY_API_KEY` | yes | Research |
-| `GRADIUM_API_KEY` | optional | Voice cues |
-| `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | optional | Analytics (in-memory fallback) |
-| `REMOTE_KEY` | optional | Fixed phone-remote key (random per run by default) |
-| `PORT` | optional | Default `3014` |
-
-## Live controls
 
 | Key | Action |
 |---|---|
-| `Space` | Show or toggle the active card on stream |
-| `1`–`4` | Macro-zoom onto fact 1–4, plus the caption bar |
+| `Space` | Put the active card on air, or take it off |
+| `1`–`4` | Zoom 3× onto fact 1–4's label, with a caption bar |
 | `Esc` | Hide the overlay |
 | `←` / `→` | Previous / next lot |
-| OBS layouts | Top-right, top-left, bottom-left, floating sticker, 9:16 vertical; plus `SOLD!` / `AUTHENTIC` stamps |
 
-## Security
+The overlay also does **auto-assemble** (the card builds itself as it comes on air), a **Photo ↔ Vector wipe** with the labels kept on top, red **flaw spots**, `SOLD!` / `AUTHENTIC` stamps, and five layouts including a 9:16 vertical one.
 
-- **Keys** stay on the server, are read from `.env`, are never logged and are never sent to the browser.
-- **SVG** is sanitised twice: on the server before it is saved (`src/security.mjs`), and in the browser with `DOMParser` before rendering (`public/svg-stage.js`). Scripts, `foreignObject`, event handlers and external links are removed.
-- **Text** from CSV, Gemini, Tavily and chat is escaped before it's shown on stream.
-- **Phone remote** writes need a per-session key from the QR code, compared in constant time. The key is only shown to localhost. The QR code is generated locally, never by a third-party service.
-- **Headers:** `nosniff`, `no-referrer`, no `x-powered-by`.
-- **Aikido** scan results and fixes: see [`SECURITY.md`](SECURITY.md).
+<table>
+  <tr>
+    <th width="50%">A live request: "show a map of the German mints"</th>
+    <th width="50%">The phone remote</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/04-overlay-map.png" alt="An F13 map of Germany with the five euro mints marked"></td>
+    <td align="center"><img src="docs/screenshots/05-phone-remote.png" width="260" alt="The phone remote with Show, Ask and Library tabs"></td>
+  </tr>
+</table>
 
-## Grounding rules
+## Why F13 makes this possible
 
-- Every fact on stream stores its sources. Prices come only from the seller's own data, never from web guesses.
-- Highlights can only target labels that really exist in the SVG. If none match, Co-host says so.
-- Cards built on F13's `photo` carry an **Illustration** badge.
-- Nothing goes on air without the seller's tap. F13 calls run as background jobs, so the show never waits.
+F13 returns a real SVG, where every label is a `<text>` element with a leader line to its part. Co-host reads that structure to find each label's position. That is what makes the lossless zoom, the highlight, the flaw spots and the assemble animation possible, and why a highlight can only point at something that is really in the picture. A raster image can't do any of this.
 
-## Server API Reference
+## Trust and security
 
-| Method | Endpoint | Purpose |
+**What goes on stream is traceable.**
+
+- Every fact keeps its sources, and the seller approves every card before it can go on air.
+- Highlights only use labels found in the SVG. If none matches, Co-host says so instead of inventing one.
+- Prices come only from the seller's own sales data, never from web guesses.
+- Cards built on F13's photo carry an **Illustration** badge, so buyers don't mistake them for the real item.
+
+**The code was scanned with Aikido**, and every finding was fixed or documented in [SECURITY.md](SECURITY.md):
+
+- `helmet` with a strict Content Security Policy: scripts only from the app itself, no inline scripts or `on*` handlers.
+- Every SVG goes through DOMPurify before it is shown.
+- Show and card ids are checked before any file is read, and card SVGs are fetched only from the same origin.
+- The phone remote needs a per-session key from the QR code. The QR code is generated locally.
+- API keys stay on the server and never reach the browser.
+
+## What we used
+
+| Part | Tool | What it does |
 |---|---|---|
-| `GET` | `/api/events` | SSE live state stream (with 25s heartbeat) |
-| `GET` | `/api/state` | Full JSON state snapshot (shows, active product, onAir, tray, allOverlays) |
-| `GET` | `/api/health` | Partner key status; the remote URL and key are shown to localhost only |
-| `GET` | `/api/remote-qr.svg` | Locally generated QR code for the phone remote (localhost only) |
-| `GET` | `/api/analytics` | ClickHouse summary: events by kind, top highlighted labels |
-| `POST` | `/api/voice/cue` | Gradium STT transcript → library card or new F13 draw |
-| `POST` | `/api/shows/import` | Import Whatnot CSV or pasted product list |
-| `POST` | `/api/shows/:id/select` | Switch between saved shows |
-| `POST` | `/api/lots/:id/image` | Attach real product photo (base64 data URI) for F13 multimodal input |
-| `POST` | `/api/lots/:id/prepare` | Tavily research → Gemini facts & F13 prompt → background F13 job |
-| `POST` | `/api/cards/:id/approve` | Approve card and save to Overlay Library |
-| `POST` | `/api/cards/:id/redraw` | Redraw card with edited request/language (cache-busted SVG URL) |
-| `POST` | `/api/cards/:id/map-label` | Constrained manual fact → SVG `<text>` label mapping |
-| `POST` | `/api/ask` | Live request: instant library hit or background F13 draw to Ready Tray |
-| `POST` | `/api/ask-photo` | Phone Remote / Console live camera snap → F13 vector card in Ready Tray |
-| `POST` | `/api/overlay/config` | Live OBS layout, macro-zoom toggle, and vector stamp (`SOLD!`, `AUTHENTIC`) |
-| `POST` | `/api/air` | Put approved card/highlight on air or hide (`{ cardId: null }`) |
-| `POST` | `/api/prev` · `/api/next` | Navigate run of show |
+| Cards | **F13 Espresso** | draws every card, map and chart, with labels in 55 languages and an optional aligned photo |
+| Facts | **Google DeepMind Gemini** | writes the facts and the F13 request, maps facts to labels, routes voice cues |
+| Research | **Tavily** | finds the sources behind every fact |
+| Voice | **Gradium** | realtime speech-to-text for voice cues from the phone |
+| Analytics | **ClickHouse** | logs every cue, highlight and question during the show |
+| Security | **Aikido** | scanned the repository; findings fixed in [SECURITY.md](SECURITY.md) |
+| App | Node.js 20+, Express 5, Server-Sent Events, plain HTML/CSS/JS | no build step |
+| Stream | OBS Studio Browser Source | shows the overlay on stream |
 
-
-## Repository layout
+## Project layout
 
 ```
-server.mjs            Express server, routes, SSE
-src/                  partner modules, jobs, store, security
-public/               console, OBS overlay, phone remote (plain HTML/JS/CSS)
-samples/              sample F13 SVGs and a Whatnot CSV
-docs/screenshots/     README images
-reference/            the F13 Espresso playground this started from
-archive/              earlier versions, including the AI Studio React app (archive/ai-studio-app)
+.
+├── server.mjs              # Express server, routes, SSE, security headers
+├── src/
+│   ├── f13.mjs             # F13 Espresso calls, label extraction
+│   ├── jobs.mjs            # background draw jobs with status
+│   ├── llm.mjs             # Gemini: facts, label mapping, cue routing
+│   ├── requestWriter.mjs   # Gemini: writes the F13 request
+│   ├── research.mjs        # Tavily
+│   ├── gradium.mjs         # Gradium speech-to-text over WebSocket
+│   ├── clickhouse.mjs      # analytics, with an in-memory fallback
+│   ├── security.mjs        # remote key, loopback check, SVG sanitiser
+│   └── store.mjs           # shows, cards and library as JSON files
+├── public/                 # console (/), OBS overlay (/overlay), phone remote (/remote)
+├── data/                   # prebuilt demo shows, cards and library
+├── tests/                  # unit and functional tests (node --test)
+├── samples/                # sample F13 SVGs and a Whatnot CSV
+├── docs/screenshots/       # README images
+├── reference/              # the F13 Espresso playground this started from
+└── archive/                # earlier versions, including the AI Studio app
 ```
 
-## Team and credits
+## Running it
 
-Built at Big Berlin Hack 2026 (F13 track) by:
+You need Node.js 20 or newer, and API keys for F13 Espresso, Gemini and Tavily. Gradium and ClickHouse are optional: without them, voice cues are off and analytics stay in memory.
 
-| Name | Role |
-|---|---|
-| **Ahmed Sohail** ([@Ahmed-Sohail2000](https://github.com/Ahmed-Sohail2000)) | Product, pitch, security review, integration |
-| **Thinh** | Console, OBS overlay and live-show engine (V5 and V6) |
+```sh
+git clone https://github.com/Ahmed-Sohail2000/Co-Host.git
+cd Co-Host
+npm install
+cp .env.example .env      # fill in the keys; git ignores .env
+npm test                  # 10 unit and functional tests
+npm run dev
+```
 
-The earlier AI Studio prototype lives in `archive/ai-studio-app`. Thanks to F13, Google DeepMind, Tavily, Gradium, ClickHouse, Aikido and Tech: Europe.
+Open `http://localhost:3014/` for the console (or the `PORT` in your `.env`), `/overlay?preview=1` to preview the overlay in a browser, and add `/overlay` as a 1920×1080 Browser Source in OBS. Scan the QR code in the console's sidebar to open the phone remote; the phone must be on the same Wi-Fi.
 
-## License
+**Demo in 60 seconds:** click **Load 5 Demo Products** (or import `samples/whatnot-test-lots.csv`), click **Prepare** on a lot, **Approve** the card, then go to **Live** and press `Space`, then `1`–`4`.
 
-[MIT](LICENSE)
+| Variable | Needed | For |
+|---|---|---|
+| `ESPRESSO_API_KEY` | yes | F13 Espresso (keys last 48 hours) |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | yes | Gemini (default `gemini-3-flash-preview`) |
+| `TAVILY_API_KEY` | yes | research |
+| `GRADIUM_API_KEY` | optional | voice cues |
+| `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | optional | analytics |
+| `REMOTE_KEY` | optional | a fixed phone-remote key (random per run otherwise) |
+| `PORT` | optional | default `3013` in code, `3014` in `.env.example` |
+
+`GET /api/health` shows which partner keys are set.
+
+## Team
+
+Co-host was built at **Big Berlin Hack** in Berlin, 28–29 November 2026, for the F13 track:
+
+- [Ahmed-Sohail2000](https://github.com/Ahmed-Sohail2000): product, pitch, security review and integration
+- Thinh: the console, the OBS overlay and the live-show engine
+
+## Credits
+
+- **Cards, maps and charts** drawn with F13 Espresso.
+- **Facts and routing** by Google DeepMind Gemini; **research** with [Tavily](https://www.tavily.com/); **voice** with Gradium; **analytics** on [ClickHouse Cloud](https://clickhouse.com).
+- **Security scan** by [Aikido](https://www.aikido.dev).
+- **Fonts**: [IBM Plex Sans and IBM Plex Mono](https://fonts.google.com/specimen/IBM+Plex+Sans) from Google Fonts.
+- Item names in the demo data (Pokémon, Nike, Disney and others) are trademarks of their owners and appear only as example lots.
+- Thanks to Tech: Europe for running the hackathon.
+
+Licensed under [MIT](LICENSE).
