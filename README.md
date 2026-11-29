@@ -134,6 +134,7 @@ git clone https://github.com/Ahmed-Sohail2000/Co-Host.git
 cd Co-Host
 npm install
 cp .env.example .env     # fill in the keys (never commit .env)
+npm run check:keys       # live check of every partner key (prints OK / FAIL, never the keys)
 npm run dev
 ```
 
