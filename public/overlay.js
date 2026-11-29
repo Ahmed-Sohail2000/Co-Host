@@ -1,5 +1,5 @@
 // OBS overlay page logic (moved out of overlay.html so the CSP can forbid inline scripts).
-import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js?v=6";
+import { renderSvgInto, highlightLabel, decorateAllLabels, filterVisibleLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js?v=9";
 
 const params = new URLSearchParams(location.search);
 const isPreview = params.get("preview") === "1";
@@ -19,6 +19,7 @@ const captionText = document.getElementById("captionText");
 let lastSvgKey = "";
 let lastCardId = null;
 let lastAssembleSeq = 0;
+let bootAssetVersion = null;
 
 // Direct mouse drag on /overlay?preview=1 syncs free position straight to OBS!
 if (isPreview) {
@@ -97,7 +98,7 @@ async function applyState(state) {
   cardEl.style.left = `${cfg.x ?? 60}vw`;
   cardEl.style.top = `${cfg.y ?? 6}vh`;
   cardEl.style.width = `${wVw.toFixed(2)}vw`;
-  specEl.classList.toggle("spec-inside", (cfg.x ?? 60) + wVw > 74);
+  specEl.classList.toggle("spec-inside", (cfg.x ?? 60) + wVw > 62);
   document.body.classList.toggle("layout-sticker", Boolean(cfg.sticker));
 
   renderSpecStrip(onAir ? onAir.spec || null : null);
@@ -113,7 +114,7 @@ async function applyState(state) {
   titleEl.textContent = onAir.title || "Co-host Card";
   illusEl.hidden = !(onAir.isIllustration || (onAir.photoUrl && (cfg.photoBlend || 0) > 0));
 
-  const svgKey = JSON.stringify({ svgUrl: onAir.svgUrl, highlight: onAir.highlight, flawParts: onAir.flawParts, zoom: cfg.zoom });
+  const svgKey = JSON.stringify({ svgUrl: onAir.svgUrl, highlight: onAir.highlight, flawParts: onAir.flawParts, visibleLabels: onAir.visibleLabels || null, zoom: cfg.zoom });
   const shouldAssemble = Boolean(cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq);
   if (shouldAssemble) lastAssembleSeq = cfg.assembleSeq;
 
@@ -127,6 +128,7 @@ async function applyState(state) {
       if (svg) {
         svg.classList.remove("cohost-svg-enter");
         decorateAllLabels(svg);
+        filterVisibleLabels(svg, onAir.visibleLabels || null, [onAir.highlight, ...(onAir.flawParts || [])].filter(Boolean));
       }
       highlightLabel(stageEl, onAir.highlight || null, { zoom: cfg.zoom !== false });
       applyFlawParts(stageEl, onAir.flawParts || []);
@@ -162,7 +164,15 @@ async function applyState(state) {
 function connect() {
   const es = new EventSource("/api/events");
   es.onmessage = (e) => {
-    try { applyState(JSON.parse(e.data)); } catch (err) { console.error(err); }
+    try {
+      const st = JSON.parse(e.data);
+      // OBS keeps this page open for hours: reload once when the front-end code changes
+      if (st.assetVersion) {
+        if (bootAssetVersion && st.assetVersion !== bootAssetVersion) { es.close(); location.reload(); return; }
+        bootAssetVersion = st.assetVersion;
+      }
+      applyState(st);
+    } catch (err) { console.error(err); }
   };
   es.onerror = () => { es.close(); setTimeout(connect, 1500); };
 }

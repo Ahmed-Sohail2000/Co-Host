@@ -20,7 +20,7 @@ import {
 } from "./src/store.mjs";
 import { checkEspressoKey } from "./src/f13.mjs";
 import { parseLotsInput } from "./src/csvImport.mjs";
-import { fetchVerifiedReferenceImage, researchLotFacts, searchLotSources } from "./src/research.mjs";
+import { fetchVerifiedReferenceImage, researchLotFacts, searchLiveQuery, searchLotSources } from "./src/research.mjs";
 import { mapFactsToLabels, routeLiveAsk, writeF13Request } from "./src/requestWriter.mjs";
 import { enqueueDrawJob } from "./src/jobs.mjs";
 import { ensureSeedLibrary } from "./src/librarySeed.mjs";
@@ -138,7 +138,9 @@ app.post("/api/voice/cue", async (req, res) => {
 
     const question = stt.transcript;
     const library = getLibrary();
-    const route = await routeLiveAsk(question, library);
+    // Always run Tavily web search first for richer product descriptions & studio web images before Gemini optimizes the prompt
+    const { sources, images } = await searchLiveQuery(question);
+    const route = await routeLiveAsk(question, library, { sources });
 
     if (route.matchId) {
       const hit = library.find((c) => c.id === route.matchId);
@@ -169,6 +171,13 @@ app.post("/api/voice/cue", async (req, res) => {
     recordEvent({ kind: "voice_cue", product_id: cardId, product_title: route.title, label: question, source: "gradium_stt" });
     broadcast();
 
+    let refImage = undefined;
+    if ((route.kind === "drawing" || route.kind === "diagram") && images.length) {
+      try {
+        refImage = (await fetchVerifiedReferenceImage({ title: route.title, category: "Product" }, images)) || undefined;
+      } catch {}
+    }
+
     const job = enqueueDrawJob({
       cardId,
       lotId: null,
@@ -176,6 +185,8 @@ app.post("/api/voice/cue", async (req, res) => {
       request: route.request,
       labels: route.labels,
       language: route.language,
+      photo: route.kind === "drawing" || route.kind === "diagram",
+      image: refImage,
       addToTray: true,
     });
 
@@ -457,14 +468,15 @@ app.post("/api/cards/:id/map-label", (req, res) => {
   res.json({ ok: true, factLabelMap: card.factLabelMap });
 });
 
-// Live "Ask Co-host": check library first (instant), else enqueue F13 draw job → ready tray
+// Live "Ask Co-host" (Text): Tavily web search first → Gemini optimizes prompt → F13 draw job → ready tray
 app.post("/api/ask", async (req, res) => {
   const question = String(req.body?.question || "").trim();
   if (!question) return res.status(400).json({ ok: false, error: "Ask something first." });
 
   try {
     const library = getLibrary();
-    const route = await routeLiveAsk(question, library);
+    const { sources, images } = await searchLiveQuery(question);
+    const route = await routeLiveAsk(question, library, { sources });
 
     if (route.matchId) {
       const hit = library.find((c) => c.id === route.matchId);
@@ -500,6 +512,13 @@ app.post("/api/ask", async (req, res) => {
     state.tray = [trayItem, ...state.tray].slice(0, 10);
     broadcast();
 
+    let refImage = undefined;
+    if ((route.kind === "drawing" || route.kind === "diagram") && images.length) {
+      try {
+        refImage = (await fetchVerifiedReferenceImage({ title: route.title, category: "Product" }, images)) || undefined;
+      } catch {}
+    }
+
     const job = enqueueDrawJob({
       cardId,
       lotId: null,
@@ -507,6 +526,8 @@ app.post("/api/ask", async (req, res) => {
       request: route.request,
       labels: route.labels,
       language: route.language,
+      photo: route.kind === "drawing" || route.kind === "diagram",
+      image: refImage,
       addToTray: true,
     });
 
@@ -517,7 +538,7 @@ app.post("/api/ask", async (req, res) => {
   }
 });
 
-// Live Camera Snap (Phone Remote / Console): Gemini names it first (~0.8s) + F13 vectorizes in <7s
+// Live Camera Snap (Phone Remote / Console): Gemini identifies → Tavily web search (text + studio photos) → Gemini optimizes F13 prompt → F13 vectorizes
 app.post("/api/ask-photo", async (req, res) => {
   const image = req.body?.image;
   const fallbackTitle = `Snap ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
@@ -537,8 +558,34 @@ app.post("/api/ask-photo", async (req, res) => {
   }
   title = String(title || fallbackTitle).slice(0, 60);
 
+  // Always run Tavily web search first to gather product descriptions & cleaner studio photos before Gemini optimizes the F13 prompt
+  let refImage = image;
+  let webSources = [];
+  if (title && !title.startsWith("Snap ")) {
+    try {
+      const { sources, images } = await searchLiveQuery(title);
+      webSources = sources;
+      const studioImg = await fetchVerifiedReferenceImage({ title, category: "Product" }, images);
+      if (studioImg) refImage = studioImg;
+    } catch {}
+  }
+
+  let request = String(req.body?.request || "").trim();
+  if (!request) {
+    try {
+      const webFacts = webSources.slice(0, 4).map((s, i) => ({ key: String(i + 1), title: s.title, why: s.content.slice(0, 220) }));
+      const optimized = await writeF13Request(
+        { title, category: "Product", description: webSources[0]?.content?.slice(0, 300) || "" },
+        webFacts,
+        { language, hasImage: true }
+      );
+      request = optimized.request;
+    } catch {
+      request = `a clean studio vector drawing of a ${title}, isolated on a plain white background, no person, no hands, with key product parts labelled`;
+    }
+  }
+
   const cardId = makeId("snap");
-  const request = String(req.body?.request || `a clean studio vector drawing of a ${title}, isolated on a plain white background, no person, no hands, with key product parts labelled`).trim();
   const trayItem = {
     id: cardId,
     lotId: null,
@@ -557,16 +604,6 @@ app.post("/api/ask-photo", async (req, res) => {
   state.tray = [trayItem, ...state.tray].slice(0, 10);
   recordEvent({ kind: "camera_snap", product_id: cardId, product_title: title, source: "snap" });
   broadcast();
-
-  // Upgrade rough phone snap with a crisp verified studio web photo when Tavily finds one
-  let refImage = image;
-  if (useAutoName && title && !title.startsWith("Snap ")) {
-    try {
-      const { images } = await searchLotSources({ title, category: "Product" });
-      const studioImg = await fetchVerifiedReferenceImage({ title, category: "Product" }, images);
-      if (studioImg) refImage = studioImg;
-    } catch {}
-  }
 
   const job = enqueueDrawJob({
     cardId,
@@ -609,7 +646,7 @@ app.delete("/api/overlays/:id", (req, res) => {
   res.json({ ok: true });
 });
 
-// Toggle live condition spec directly on whatever is ON AIR (works even across multiple units of the same product!)
+// Toggle live condition spec directly on whatever is ON AIR (works for Run-of-Show AND Ask Co-host / Library cards!)
 app.post("/api/air/spec", (req, res) => {
   const b = req.body || {};
   const spec = {
@@ -619,12 +656,25 @@ app.post("/api/air/spec", (req, res) => {
     flaws: Array.isArray(b.flaws) ? b.flaws.map((f) => String(f).slice(0, 40)).slice(0, 6) : [],
     flawNote: String(b.flawNote || "").trim().slice(0, 80),
   };
-  if (state.onAir) state.onAir.spec = spec;
   const show = getShow();
-  const lot = show?.lots?.find((l) => l.id === state.currentLotId);
-  if (lot) {
-    lot.spec = spec;
-    saveShow(show);
+  if (state.onAir) {
+    state.onAir.spec = spec;
+    const trayCard = state.tray.find((t) => t.id === state.onAir.cardId);
+    if (trayCard) trayCard.spec = spec;
+    const showCard = show?.cards?.[state.onAir.cardId];
+    if (showCard) {
+      const lot = show.lots?.find((l) => l.id === showCard.lotId);
+      if (lot) {
+        lot.spec = spec;
+        saveShow(show);
+      }
+    }
+  } else {
+    const lot = show?.lots?.find((l) => l.id === state.currentLotId);
+    if (lot) {
+      lot.spec = spec;
+      saveShow(show);
+    }
   }
   broadcast();
   res.json({ ok: true, spec });
@@ -663,6 +713,17 @@ app.post("/api/air", (req, res) => {
   const lot = showCard ? show.lots.find((l) => l.id === showCard.lotId) : null;
 
   const sameCard = state.onAir?.cardId === body.cardId;
+  const allLabels = card?.labels || (sameCard ? state.onAir?.labels : []) || [];
+  let visibleLabels = null;
+  if (card?.kind !== "map" && card?.kind !== "chart" && allLabels.length > 5) {
+    if (Array.isArray(card?.keyLabels) && card.keyLabels.length) {
+      visibleLabels = card.keyLabels;
+    } else {
+      const mapped = [...new Set(Object.values(card?.factLabelMap || {}).filter(Boolean))];
+      visibleLabels = mapped.length >= 2 ? mapped.slice(0, 5) : allLabels.slice(0, 5);
+    }
+  }
+
   state.onAir = {
     cardId: body.cardId,
     svgUrl: body.svgUrl || card?.svgPath || `/cards/${body.cardId}.svg`,
@@ -671,8 +732,9 @@ app.post("/api/air", (req, res) => {
     caption: body.caption || "",
     title: body.title || card?.title || "Co-host",
     isIllustration: Boolean(body.isIllustration ?? card?.photoPath),
-    spec: body.spec || (sameCard ? state.onAir?.spec : null) || lot?.spec || null,
-    labels: card?.labels || (sameCard ? state.onAir?.labels : []) || [],
+    spec: body.spec || (sameCard ? state.onAir?.spec : null) || card?.spec || lot?.spec || null,
+    labels: allLabels,
+    visibleLabels,
     flawParts: Array.isArray(body.flawParts) ? body.flawParts : sameCard ? state.onAir?.flawParts || [] : [],
   };
   // Automatically trigger Iron Man Assemble on every new card reveal using the exact same proven assembleSeq path!

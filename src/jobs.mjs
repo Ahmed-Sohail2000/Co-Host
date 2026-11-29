@@ -1,5 +1,5 @@
 import { callEspresso } from "./f13.mjs";
-import { mapFactsToLabels } from "./requestWriter.mjs";
+import { mapFactsToLabels, selectKeyLabels } from "./requestWriter.mjs";
 import {
   broadcast,
   getShow,
@@ -66,6 +66,14 @@ async function runJob(task) {
     }
   }
 
+  // Pick the 4-5 most relevant visible labels (while keeping ALL F13 labels/components for Iron Man assemble & flaw marking)
+  let keyLabels = labels;
+  if ((task.kind === "drawing" || task.kind === "diagram") && labels.length > 5) {
+    const mapped = [...new Set(Object.values(factLabelMap).filter(Boolean))];
+    const picked = await selectKeyLabels(task.title || task.request || "Product", labels, task.facts || []);
+    keyLabels = [...new Set([...mapped, ...picked])].slice(0, 5);
+  }
+
   job.status = "ready";
   job.drawMs = res.ms;
   job.finishedAt = Date.now();
@@ -74,6 +82,7 @@ async function runJob(task) {
     svgPath,
     photoPath,
     labels,
+    keyLabels,
     factLabelMap,
     drawMs: res.ms,
     error: null,
@@ -82,7 +91,7 @@ async function runJob(task) {
   if (task.addToTray) {
     const trayItem = state.tray.find((t) => t.id === task.cardId);
     if (trayItem) {
-      Object.assign(trayItem, { status: "ready", svgPath, photoPath, labels, drawMs: res.ms });
+      Object.assign(trayItem, { status: "ready", svgPath, photoPath, labels, keyLabels, drawMs: res.ms });
     }
   }
 
