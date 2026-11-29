@@ -300,7 +300,9 @@ CSV / list → Tavily (sources) → Gemini (facts, F13 request) → F13 Espresso
 - **Text** from the CSV, Gemini, Tavily and chat is escaped before it's shown on stream.
 - **The phone remote** needs a per-session key from the QR code, compared in constant time and only shown to localhost. The QR code is generated locally.
 - **Facts** keep their sources. Prices come only from the seller's own data, never from the web.
-- **Aikido** scanned the repository. The findings, the fixes and the one accepted risk are in [`SECURITY.md`](SECURITY.md). After the fixes, 4 grouped issues are left and none is critical or high; 12 were solved in the last 7 days.
+- **Aikido** scanned the repository. The findings, the fixes and the one accepted risk are in [`SECURITY.md`](SECURITY.md). The final scan of the latest main (29 Nov, 13:33) shows 0 critical, 0 high, 1 medium and 2 low issues, with 13 ignored.
+
+![Aikido final scan of Co-Host: 0 critical, 0 high, 1 medium, 2 low, 13 ignored](docs/screenshots/19-aikido-final-scan.png)
 
 ![Aikido dashboard after the fixes](docs/screenshots/07-aikido-dashboard.png)
 
