@@ -224,7 +224,14 @@ archive/              earlier versions, including the AI Studio React app (archi
 
 ## Team and credits
 
-Built by the Co-host team at Big Berlin Hack 2026. Co-host V5 started on the `Co-host_TP` branch, and the earlier AI Studio prototype lives in `archive/ai-studio-app`. Thanks to F13, Google DeepMind, Tavily, Gradium, ClickHouse, Aikido and Tech: Europe.
+Built at Big Berlin Hack 2026 (F13 track) by:
+
+| Name | Role |
+|---|---|
+| **Ahmed Sohail** ([@Ahmed-Sohail2000](https://github.com/Ahmed-Sohail2000)) | Product, pitch, security review, integration |
+| **Thinh** | Console, OBS overlay and live-show engine (V5 and V6) |
+
+The earlier AI Studio prototype lives in `archive/ai-studio-app`. Thanks to F13, Google DeepMind, Tavily, Gradium, ClickHouse, Aikido and Tech: Europe.
 
 ## License
 
