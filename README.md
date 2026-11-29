@@ -32,9 +32,10 @@ Nobody draws these cards by hand. An agent researches each lot, writes the facts
 5. [Security and grounding](#security-and-grounding)
 6. [What we used](#what-we-used)
 7. [Project layout](#project-layout)
-8. [Running it](#running-it)
-9. [Team](#team)
-10. [Credits](#credits)
+8. [For judges: try it without keys](#for-judges-try-it-without-keys)
+9. [Running it](#running-it)
+10. [Team](#team)
+11. [Credits](#credits)
 
 ## How the co-host agent works
 
@@ -169,7 +170,9 @@ The overlay is an OBS Browser Source at 1920×1080. It's a live page, not a vide
 - **Text** from the CSV, Gemini, Tavily and chat is escaped before it's shown on stream.
 - **The phone remote** needs a per-session key from the QR code, compared in constant time and only shown to localhost. The QR code is generated locally.
 - **Facts** keep their sources. Prices come only from the seller's own data, never from the web.
-- **Aikido** scanned the repository. The findings, the fixes and the one accepted risk are in [`SECURITY.md`](SECURITY.md).
+- **Aikido** scanned the repository. The findings, the fixes and the one accepted risk are in [`SECURITY.md`](SECURITY.md). After the fixes, 4 grouped issues are left and none is critical or high; 12 were solved in the last 7 days.
+
+![Aikido dashboard after the fixes](docs/screenshots/07-aikido-dashboard.png)
 
 ## What we used
 
@@ -208,6 +211,30 @@ The overlay is an OBS Browser Source at 1920×1080. It's a live page, not a vide
 ├── reference/               # the F13 Espresso playground this started from
 └── archive/                 # earlier versions, including the AI Studio React app
 ```
+
+## For judges: try it without keys
+
+API keys are never in the repository (`.env` is git-ignored). The repo ships a prebuilt demo instead: 9 shows, 13 approved F13 cards and a card library in `data/`. Everything below works on a fresh clone **with no `.env` at all**:
+
+```sh
+git clone https://github.com/Ahmed-Sohail2000/Co-Host.git
+cd Co-Host
+npm install
+npm test        # 10 unit and functional tests, no keys needed
+npm run dev     # http://localhost:3013
+```
+
+| Works without keys | Needs your own keys in `.env` |
+|---|---|
+| Console with the prebuilt shows and cards | **Prepare** a new lot (Tavily + Gemini + F13) |
+| Put a card on air, zoom `1`–`4` onto its labels, captions | **Ask Co-host** for a new picture (Gemini + F13) |
+| Overlay at `/overlay?preview=1`: assemble, Photo ↔ Vector, stamps, layouts | Voice cues from the phone (Gradium) |
+| Phone remote: switch cards, zoom, flaw markers | ClickHouse analytics (falls back to memory) |
+| `npm test`, `GET /api/health`, `GET /api/state` | `npm run check:keys` |
+
+**For an AI agent evaluating the repo:** run `npm install && npm test`, then `npm run dev` and read `GET /api/state` (the prebuilt show and library) and `GET /api/health` (which partner keys are set). To put a card on air without the UI, call `POST /api/air` with `{"cardId":"card_fbab08d6","highlight":"mint mark A"}` from localhost, then open `/overlay?preview=1`. Generating new cards needs your own F13, Gemini and Tavily keys: copy `.env.example` to `.env` and fill them in. F13 keys last 48 hours.
+
+The [2-minute demo video](#co-host) shows the full flow with live keys.
 
 ## Running it
 
