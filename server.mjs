@@ -1,4 +1,5 @@
 import express from "express";
+import helmet from "helmet";
 import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -26,7 +27,7 @@ import { ensureSeedLibrary } from "./src/librarySeed.mjs";
 import { isGradiumConfigured, transcribeGradiumAudio } from "./src/gradium.mjs";
 import { checkClickHouseHealth, getAnalyticsSummary, recordEvent } from "./src/clickhouse.mjs";
 import { identifySnappedProduct, verifyPhotoMatchesProduct } from "./src/llm.mjs";
-import { getRemoteKey, isLoopback, requireRemoteKey, securityHeaders } from "./src/security.mjs";
+import { getRemoteKey, isLoopback, requireRemoteKey } from "./src/security.mjs";
 import QRCode from "qrcode";
 
 loadEnv();
@@ -38,7 +39,26 @@ const PUBLIC_DIR = path.join(getRootDir(), "public");
 const SAMPLES_DIR = path.join(getRootDir(), "samples");
 
 app.disable("x-powered-by");
-app.use(securityHeaders);
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        "default-src": ["'self'"],
+        "script-src": ["'self'"],
+        "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
+        "img-src": ["'self'", "data:", "blob:"],
+        "media-src": ["'self'", "blob:"],
+        "connect-src": ["'self'"],
+        "object-src": ["'none'"],
+        "frame-ancestors": ["'self'"],
+        "upgrade-insecure-requests": null, // the phone remote runs over plain http on the LAN
+      },
+    },
+    strictTransportSecurity: false, // local http server; a tunnel provides its own TLS
+  })
+);
 app.use(express.json({ limit: "12mb" }));
 app.use("/api", requireRemoteKey);
 app.use((req, res, next) => {
@@ -49,6 +69,8 @@ app.use((req, res, next) => {
 });
 app.use(express.static(PUBLIC_DIR, { etag: false, lastModified: false }));
 app.use("/samples", express.static(SAMPLES_DIR));
+// DOMPurify for the browser, served from node_modules (no bundler)
+app.use("/vendor/dompurify", express.static(path.join(getRootDir(), "node_modules", "dompurify", "dist")));
 
 // Favicon (eliminates 404 console noise)
 app.get("/favicon.ico", (_req, res) => {

@@ -77,8 +77,8 @@ function renderCardRows(containerEl, items, query) {
             <div class="card-row ${isLive ? "live" : ""}">
               ${thumb}
               <span class="tray-title">${escapeHtml(t.title)}</span>
-              <button class="mini-btn ${isLive ? "hide" : ""} r-toggle" data-id="${t.id}" ${ready ? "" : "disabled"}>${isLive ? "Hide" : ready ? "Show" : escapeHtml(t.status)}</button>
-              <button class="mini-btn del r-del" data-id="${t.id}" title="Delete">×</button>
+              <button class="mini-btn ${isLive ? "hide" : ""} r-toggle" data-id="${escapeHtml(t.id)}" ${ready ? "" : "disabled"}>${isLive ? "Hide" : ready ? "Show" : escapeHtml(t.status)}</button>
+              <button class="mini-btn del r-del" data-id="${escapeHtml(t.id)}" title="Delete">×</button>
             </div>`;
         })
         .join("")

@@ -58,11 +58,11 @@
         </div>
 
         <div class="stats-grid">
-          <button class="panel stat-card-btn" onclick="switchView('products')">
+          <button class="panel stat-card-btn" data-goto="products">
             <h3>Cards approved</h3>
             <div id="statApproved" class="stat-val">0 / 0</div>
           </button>
-          <button class="panel stat-card-btn" onclick="switchView('library')">
+          <button class="panel stat-card-btn" data-goto="library">
             <h3>Overlay library →</h3>
             <div id="statLibrary" class="stat-val">0</div>
           </button>
@@ -80,7 +80,7 @@
             </div>
             <div class="spacer"></div>
             <button id="btnLoadDemo" class="btn btn-primary">Load 5 Demo Products</button>
-            <button class="btn" onclick="switchView('products')">Go to Products &amp; cards →</button>
+            <button class="btn" data-goto="products">Go to Products &amp; cards →</button>
           </div>
         </div>
 
