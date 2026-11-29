@@ -51,6 +51,8 @@ if (isPreview) {
   });
 }
 
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
 function renderSpecStrip(spec) {
   if (!spec) {
     specEl.hidden = true;
@@ -60,20 +62,20 @@ function renderSpecStrip(spec) {
   }
   const pills = [];
   if (spec.state) {
-    pills.push(`<div class="spec-pill ${spec.state === "New" ? "good" : "warn"}"><span class="spec-k">STATE</span><span>${spec.state}</span></div>`);
+    pills.push(`<div class="spec-pill ${spec.state === "New" ? "good" : "warn"}"><span class="spec-k">STATE</span><span>${esc(spec.state)}</span></div>`);
   }
   if (spec.grade) {
-    pills.push(`<div class="spec-pill accent"><span class="spec-k">GRADE</span><span>${spec.grade}</span></div>`);
+    pills.push(`<div class="spec-pill accent"><span class="spec-k">GRADE</span><span>${esc(spec.grade)}</span></div>`);
   }
   if (spec.packaging) {
-    pills.push(`<div class="spec-pill"><span class="spec-k">BOX</span><span>${spec.packaging}</span></div>`);
+    pills.push(`<div class="spec-pill"><span class="spec-k">BOX</span><span>${esc(spec.packaging)}</span></div>`);
   }
   for (const f of spec.flaws || []) {
     const isClean = /clean/i.test(f);
-    pills.push(`<div class="spec-pill ${isClean ? "good" : "flaw"}"><span class="spec-k">${isClean ? "CHECK" : "⚠ FLAW"}</span><span>${f}</span></div>`);
+    pills.push(`<div class="spec-pill ${isClean ? "good" : "flaw"}"><span class="spec-k">${isClean ? "CHECK" : "⚠ FLAW"}</span><span>${esc(f)}</span></div>`);
   }
   if (spec.flawNote) {
-    pills.push(`<div class="spec-pill warn"><span class="spec-k">NOTE</span><span>${spec.flawNote}</span></div>`);
+    pills.push(`<div class="spec-pill warn"><span class="spec-k">NOTE</span><span>${esc(spec.flawNote)}</span></div>`);
   }
   if (!pills.length) {
     specEl.hidden = true;
