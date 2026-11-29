@@ -1,3 +1,4 @@
+import { sanitizeSvg } from "./security.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -92,7 +93,14 @@ export function saveSessionState() {
  */
 export function getShow(showId = state.currentShowId) {
   if (!showId) return null;
-  return readJson(path.join(SHOWS_DIR, `${showId}.json`), null);
+  if (!isSafeId(showId)) return null;
+  const baseFull = path.resolve(SHOWS_DIR);
+  const target = path.join(baseFull, `${showId}.json`);
+  const rel = path.relative(baseFull, target);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error("Invalid file path");
+  }
+  return readJson(target, null);
 }
 
 /**
@@ -139,6 +147,7 @@ export function listShows() {
  * @param {object} show
  */
 export function saveShow(show) {
+  if (!isSafeId(show?.id)) throw new Error("Invalid show id");
   writeJson(path.join(SHOWS_DIR, `${show.id}.json`), show);
 }
 
@@ -222,7 +231,7 @@ export function removeOverlay(cardId) {
  * @returns {string}
  */
 export function saveCardSvg(cardId, svg) {
-  writeFileSync(path.join(CARDS_DIR, `${cardId}.svg`), svg, "utf8");
+  writeFileSync(path.join(CARDS_DIR, `${cardId}.svg`), sanitizeSvg(svg), "utf8");
   return `/cards/${cardId}.svg?v=${Date.now()}`;
 }
 
@@ -296,4 +305,13 @@ export function broadcast() {
       sseClients.delete(client);
     }
   }
+}
+
+/**
+ * Ids used in file names must be plain tokens (blocks path traversal like "../../etc").
+ * @param {unknown} id
+ * @returns {boolean}
+ */
+export function isSafeId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id);
 }

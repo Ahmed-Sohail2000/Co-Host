@@ -52,6 +52,11 @@ window.switchView = function switchView(viewName) {
   }
 };
 
+// Buttons that jump to a view (replaces inline onclick, which the CSP blocks)
+document.querySelectorAll("[data-goto]").forEach((el) => {
+  el.addEventListener("click", () => window.switchView(el.dataset.goto));
+});
+
 document.querySelectorAll(".nav-btn").forEach((btn) => {
   btn.onclick = () => window.switchView(btn.dataset.view);
 });
@@ -1049,17 +1054,19 @@ async function renderAll() {
 }
 
 let lanRemoteUrl = "";
+let remoteKey = "";
 
 function updateRemoteQr(rawTunnel) {
   const cleaned = String(rawTunnel || "").trim().replace(/\/+$/, "");
   let targetUrl = lanRemoteUrl;
   if (/^https?:\/\//i.test(cleaned)) {
     targetUrl = cleaned.endsWith("/remote") ? cleaned : `${cleaned}/remote`;
+    if (remoteKey) targetUrl += `?k=${encodeURIComponent(remoteKey)}`;
   }
   if (!targetUrl) return;
   $("remoteLink").href = targetUrl;
   $("remoteUrlText").textContent = targetUrl;
-  $("qrImg").src = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(targetUrl)}`;
+  $("qrImg").src = `/api/remote-qr.svg?url=${encodeURIComponent(targetUrl)}`;
   $("qrWrap").hidden = false;
 }
 
@@ -1080,6 +1087,7 @@ fetch("/api/health")
     $("dotGradium").className = `dot ${h.keys?.gradium ? "ok" : ""}`;
     $("dotClickHouse").className = `dot ${h.keys?.clickhouse ? "ok" : ""}`;
     if (h.overlayUrl) obsUrl = h.overlayUrl;
+    if (h.remoteKey) remoteKey = h.remoteKey;
     if (h.remoteUrl) {
       lanRemoteUrl = h.remoteUrl;
       updateRemoteQr($("tunnelUrlInput").value);

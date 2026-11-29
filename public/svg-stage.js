@@ -1,4 +1,5 @@
 // Shared inline SVG renderer, lossless viewBox macro-zoom, and semantic vector highlighter.
+import DOMPurify from "/vendor/dompurify/purify.es.mjs";
 
 const svgCache = new Map();
 const animTimers = new WeakMap();
@@ -50,6 +51,47 @@ function animateViewBox(svg, target, duration = 380) {
   animTimers.set(svg, requestAnimationFrame(step));
 }
 
+function buildValidatedUrl(baseUrl) {
+  try {
+    if (baseUrl.includes("/../") || /\/%2e%2e\//i.test(baseUrl) || baseUrl.endsWith("/..")) {
+      throw new Error("Invalid path");
+    }
+    const url = new URL(baseUrl, window.location.origin);
+    const allowedDomains = [window.location.hostname];
+    if (!allowedDomains.includes(url.hostname)) {
+      throw new Error("Invalid host");
+    }
+    if (!["http:", "https:"].includes(url.protocol)) {
+      throw new Error("Invalid protocol");
+    }
+    return url.href;
+  } catch {
+    throw new Error("Invalid URL");
+  }
+}
+
+/**
+ * Parses SVG markup with DOMParser and removes anything executable or external
+ * (script, foreignObject, iframe/object/embed, on* handlers, javascript:/http(s) links).
+ * @param {string} raw
+ * @returns {SVGSVGElement|null}
+ */
+export function sanitizeSvgElement(raw) {
+  const doc = new DOMParser().parseFromString(String(raw || ""), "image/svg+xml");
+  const svg = doc.documentElement;
+  if (!svg || svg.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) return null;
+  svg.querySelectorAll("script, foreignObject, iframe, object, embed").forEach((n) => n.remove());
+  for (const el of [svg, ...svg.querySelectorAll("*")]) {
+    for (const attr of [...el.attributes]) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim().toLowerCase();
+      if (name.startsWith("on")) el.removeAttribute(attr.name);
+      else if ((name === "href" || name === "xlink:href") && /^(javascript:|data:text\/html|https?:)/.test(val)) el.removeAttribute(attr.name);
+    }
+  }
+  return svg;
+}
+
 /**
  * Fetches an SVG from url (with cache-busting support via ?v=...) and renders it inline.
  * @param {HTMLElement} container
@@ -58,7 +100,7 @@ function animateViewBox(svg, target, duration = 380) {
  */
 export async function renderSvgInto(container, svgUrl) {
   if (!svgUrl) {
-    container.innerHTML = "";
+    container.replaceChildren();
     delete container.dataset.svgUrl;
     return null;
   }
@@ -70,14 +112,15 @@ export async function renderSvgInto(container, svgUrl) {
 
   let raw = svgCache.get(svgUrl);
   if (!raw) {
-    const res = await fetch(svgUrl);
+    const res = await fetch(buildValidatedUrl(svgUrl));
     if (!res.ok) throw new Error(`Failed to load SVG (${res.status})`);
     raw = await res.text();
     if (svgCache.size > 40) svgCache.clear();
     svgCache.set(svgUrl, raw);
   }
 
-  container.innerHTML = raw;
+  // Aikido SAST: never insert untrusted markup unsanitised (SVG profile keeps <text>, paths and filters)
+  container.innerHTML = DOMPurify.sanitize(raw, { USE_PROFILES: { svg: true, svgFilters: true } });
   container.dataset.svgUrl = svgUrl;
   svgEl = container.querySelector("svg");
   if (svgEl) {

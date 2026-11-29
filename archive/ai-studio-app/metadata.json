@@ -1,0 +1,10 @@
+{
+  "name": "Co-Host",
+  "description": "An AI co-host for live shopping in OBS: one precise F13 product drawing becomes a live selling tool. It points at the exact part a viewer asks about, gives sourced answers out loud in the viewer's language, wipes the drawing into a real-life photo with the labels still on, turns the seller's voice into new spec drawings, and charts which parts buyers ask about most.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
