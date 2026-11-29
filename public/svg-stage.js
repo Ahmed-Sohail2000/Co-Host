@@ -418,6 +418,58 @@ export function decorateAllLabels(svg) {
 }
 
 /**
+ * Keeps ALL <g id="component-N"> parts intact for Iron Man assemble & animations,
+ * while showing ONLY the curated key feature labels (plus any active highlight or red flaw spot)
+ * and hiding noisy minor callout texts & their parallel leader lines/dots.
+ * @param {SVGSVGElement} svg
+ * @param {string[]|null} visibleLabels - null/empty shows all labels
+ * @param {string[]} [alwaysShowLabels] - active highlight or flaw labels to force-show
+ */
+export function filterVisibleLabels(svg, visibleLabels = null, alwaysShowLabels = []) {
+  if (!svg) return;
+  const texts = [...svg.querySelectorAll("text")];
+  if (!texts.length) return;
+
+  const hasFilter = Array.isArray(visibleLabels) && visibleLabels.length > 0;
+  const allowSet = hasFilter
+    ? new Set([...visibleLabels, ...(alwaysShowLabels || [])].map(normalize).filter(Boolean))
+    : null;
+
+  // Locate F13's parallel leader-line & anchor-dot sibling groups (matched 1:1 by index with <text>)
+  const parallelGroups = [];
+  const textParent = texts[0].parentElement;
+  if (textParent && textParent.parentElement === svg) {
+    const siblings = [...svg.children];
+    const tIdx = siblings.indexOf(textParent);
+    for (let j = Math.max(0, tIdx - 6); j < tIdx; j++) {
+      const g = siblings[j];
+      if (g.tagName?.toLowerCase() !== "g") continue;
+      if (g.children.length === texts.length) {
+        parallelGroups.push(g);
+      } else {
+        for (const sub of g.querySelectorAll(":scope > g")) {
+          if (sub.children.length === texts.length) parallelGroups.push(sub);
+        }
+      }
+    }
+  }
+
+  texts.forEach((t, i) => {
+    const txt = normalize(t.textContent);
+    const keep = !allowSet || allowSet.has(txt);
+    const disp = keep ? "" : "none";
+    t.style.display = disp;
+    const prev = t.previousElementSibling;
+    if (prev && prev.classList.contains("cohost-label-bg")) {
+      prev.style.display = disp;
+    }
+    for (const pg of parallelGroups) {
+      if (pg.children[i]) pg.children[i].style.display = disp;
+    }
+  });
+}
+
+/**
  * Live-recolors specific F13 vector parts (<g id="component-N"> + label + leader line) red
  * so sellers can visually pinpoint scratches, dents, or wear spots directly on the live SVG!
  * @param {HTMLElement} container

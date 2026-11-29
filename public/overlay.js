@@ -1,5 +1,5 @@
 // OBS overlay page logic (moved out of overlay.html so the CSP can forbid inline scripts).
-import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js?v=6";
+import { renderSvgInto, highlightLabel, decorateAllLabels, filterVisibleLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js?v=9";
 
 const params = new URLSearchParams(location.search);
 const isPreview = params.get("preview") === "1";
@@ -97,7 +97,7 @@ async function applyState(state) {
   cardEl.style.left = `${cfg.x ?? 60}vw`;
   cardEl.style.top = `${cfg.y ?? 6}vh`;
   cardEl.style.width = `${wVw.toFixed(2)}vw`;
-  specEl.classList.toggle("spec-inside", (cfg.x ?? 60) + wVw > 74);
+  specEl.classList.toggle("spec-inside", (cfg.x ?? 60) + wVw > 62);
   document.body.classList.toggle("layout-sticker", Boolean(cfg.sticker));
 
   renderSpecStrip(onAir ? onAir.spec || null : null);
@@ -127,6 +127,7 @@ async function applyState(state) {
       if (svg) {
         svg.classList.remove("cohost-svg-enter");
         decorateAllLabels(svg);
+        filterVisibleLabels(svg, onAir.visibleLabels || null, [onAir.highlight, ...(onAir.flawParts || [])].filter(Boolean));
       }
       highlightLabel(stageEl, onAir.highlight || null, { zoom: cfg.zoom !== false });
       applyFlawParts(stageEl, onAir.flawParts || []);
