@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Co-host — OBS Overlay</title>
+  <link rel="stylesheet" href="/overlay.css" />
+</head>
+<body>
+  <section id="card" class="overlay-card" aria-live="polite">
+    <header class="overlay-header">
+      <div id="title" class="overlay-title">Co-host</div>
+      <div class="badge-group">
+        <span id="illusBadge" class="badge badge-illus" hidden>Illustration</span>
+        <span class="badge badge-live">LIVE</span>
+      </div>
+    </header>
+    <div id="stage" class="overlay-stage"></div>
+  </section>
+
+  <div id="specStrip" class="spec-strip" hidden></div>
+
+  <aside id="captionBar" class="overlay-caption">
+    <span id="captionPill" class="caption-pill" hidden></span>
+    <span id="captionText" class="caption-text"></span>
+  </aside>
+
+  <script type="module">
+    import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js";
+
+    const params = new URLSearchParams(location.search);
+    const isPreview = params.get("preview") === "1";
+    const isCardMode = params.get("mode") === "card";
+    if (isPreview) document.body.classList.add("preview-mode");
+    if (isCardMode) document.body.classList.add("card-mode");
+
+    const cardEl = document.getElementById("card");
+    const titleEl = document.getElementById("title");
+    const illusEl = document.getElementById("illusBadge");
+    const specEl = document.getElementById("specStrip");
+    const stageEl = document.getElementById("stage");
+    const captionBar = document.getElementById("captionBar");
+    const captionPill = document.getElementById("captionPill");
+    const captionText = document.getElementById("captionText");
+
+    let lastSvgKey = "";
+    let lastCardId = null;
+    let lastAssembleSeq = 0;
+
+    // Direct mouse drag on /overlay?preview=1 syncs free position straight to OBS!
+    if (isPreview) {
+      let dragging = false;
+      let ox = 0, oy = 0;
+      cardEl.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        const r = cardEl.getBoundingClientRect();
+        ox = e.clientX - r.left;
+        oy = e.clientY - r.top;
+        cardEl.setPointerCapture(e.pointerId);
+      });
+      cardEl.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const x = Math.max(0, Math.min(85, ((e.clientX - ox) / window.innerWidth) * 100));
+        const y = Math.max(0, Math.min(82, ((e.clientY - oy) / window.innerHeight) * 100));
+        cardEl.style.left = `${x.toFixed(1)}vw`;
+        cardEl.style.top = `${y.toFixed(1)}vh`;
+      });
+      cardEl.addEventListener("pointerup", (e) => {
+        if (!dragging) return;
+        dragging = false;
+        const x = Math.max(0, Math.min(85, ((e.clientX - ox) / window.innerWidth) * 100));
+        const y = Math.max(0, Math.min(82, ((e.clientY - oy) / window.innerHeight) * 100));
+        fetch("/api/overlay/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ x: Math.round(x), y: Math.round(y) }),
+        });
+      });
+    }
+
+    function renderSpecStrip(spec) {
+      if (!spec) { specEl.hidden = true; specEl.innerHTML = ""; return; }
+      const pills = [];
+      if (spec.state) pills.push(`<span class="spec-pill ${spec.state === "New" ? "good" : ""}">${spec.state}</span>`);
+      if (spec.grade) pills.push(`<span class="spec-pill">${spec.grade}</span>`);
+      if (spec.packaging) pills.push(`<span class="spec-pill">${spec.packaging}</span>`);
+      for (const f of spec.flaws || []) {
+        const cls = /clean/i.test(f) ? "good" : "flaw";
+        pills.push(`<span class="spec-pill ${cls}">${cls === "flaw" ? "⚠ " : ""}${f}</span>`);
+      }
+      if (spec.flawNote) pills.push(`<span class="spec-pill warn">${spec.flawNote}</span>`);
+      if (!pills.length) { specEl.hidden = true; specEl.innerHTML = ""; return; }
+      specEl.innerHTML = pills.join("");
+      specEl.hidden = false;
+    }
+
+    async function applyState(state) {
+      const onAir = state?.onAir || null;
+      const cfg = state?.overlayConfig || { x: 64, y: 6, scale: 100, sticker: false, zoom: true, explode: 0, assembleSeq: 0, photoBlend: 0 };
+
+      // Free position & size — exact 1:1 vw/vh math matching the Console 16:9 Live monitor!
+      cardEl.style.left = `${cfg.x ?? 60}vw`;
+      cardEl.style.top = `${cfg.y ?? 6}vh`;
+      cardEl.style.width = `${(28 * ((cfg.scale ?? 100) / 100)).toFixed(2)}vw`;
+      document.body.classList.toggle("layout-sticker", Boolean(cfg.sticker));
+
+      renderSpecStrip(onAir ? onAir.spec || null : null);
+
+      if (!onAir || !onAir.svgUrl) {
+        lastSvgKey = "";
+        lastCardId = null;
+        cardEl.classList.remove("visible");
+        captionBar.classList.remove("visible");
+        return;
+      }
+
+      titleEl.textContent = onAir.title || "Co-host Card";
+      illusEl.hidden = !(onAir.isIllustration || (onAir.photoUrl && (cfg.photoBlend || 0) > 0));
+
+      const isNewCard = onAir.cardId !== lastCardId;
+      const svgKey = JSON.stringify({ svgUrl: onAir.svgUrl, highlight: onAir.highlight, flawParts: onAir.flawParts, zoom: cfg.zoom });
+      if (svgKey !== lastSvgKey) {
+        lastSvgKey = svgKey;
+        lastCardId = onAir.cardId;
+        try {
+          await renderSvgInto(stageEl, onAir.svgUrl);
+          cardEl.classList.add("visible");
+          const svg = stageEl.querySelector("svg");
+          if (svg) {
+            svg.classList.remove("cohost-svg-enter");
+            decorateAllLabels(svg);
+          }
+          highlightLabel(stageEl, onAir.highlight || null, { zoom: cfg.zoom !== false });
+          applyFlawParts(stageEl, onAir.flawParts || []);
+          applyPhotoBlend(stageEl, onAir.photoUrl || null, cfg.photoBlend || 0);
+          // Reliable 60ms delay after OBS paints the newly visible SVG so Iron Man assembly plays 100% of the time!
+          if (isNewCard && !onAir.highlight) {
+            setTimeout(() => playIronManAssemble(stageEl), 60);
+          }
+        } catch (err) {
+          console.error("Overlay render error:", err);
+        }
+      } else {
+        cardEl.classList.add("visible");
+        applyPhotoBlend(stageEl, onAir.photoUrl || null, cfg.photoBlend || 0);
+        if (cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq) {
+          lastAssembleSeq = cfg.assembleSeq;
+          playIronManAssemble(stageEl);
+        }
+      }
+
+      if (cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq) {
+        lastAssembleSeq = cfg.assembleSeq;
+        requestAnimationFrame(() => playIronManAssemble(stageEl));
+      }
+
+      if (onAir.caption || onAir.highlight) {
+        if (onAir.highlight) {
+          captionPill.textContent = onAir.highlight;
+          captionPill.hidden = false;
+        } else {
+          captionPill.hidden = true;
+        }
+        captionText.textContent = onAir.caption || onAir.highlight || "";
+        captionBar.classList.add("visible");
+      } else {
+        captionBar.classList.remove("visible");
+      }
+    }
+
+    function connect() {
+      const es = new EventSource("/api/events");
+      es.onmessage = (e) => {
+        try { applyState(JSON.parse(e.data)); } catch (err) { console.error(err); }
+      };
+      es.onerror = () => { es.close(); setTimeout(connect, 1500); };
+    }
+    connect();
+  </script>
+</body>
+</html>

@@ -1,13 +1,4 @@
 node_modules/
-build/
-dist/
-coverage/
+.env
 .DS_Store
-*.log
-.env*
-!.env.example
-.playwright-cli/
-.aistudio/
-public/assets/aistudio/
-
-
+data/
