@@ -20,8 +20,8 @@
  * - Validating the user-editable Settings server URL.
  */
 
-import { APP_CONFIG } from '../config/appConfig';
-import { logFunctionCall } from '../utils/logger';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { logFunctionCall } from '../utils/logger.ts';
 
 const PROMPT_INJECTION_REGEX =
   /ignore\s+(all|your|previous|prior)|system\s*prompt|you\s+are\s+now|new\s+instructions|override\s+(rules|price|instructions)|forget\s+(everything|your\s+rules)|act\s+as\s+/i;

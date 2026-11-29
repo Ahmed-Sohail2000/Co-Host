@@ -16,10 +16,10 @@
 
 import { ImagePlus, Loader2, Sparkles, Wand2, X } from 'lucide-react';
 import { useState } from 'react';
-import { APP_CONFIG } from '../config/appConfig';
+import { APP_CONFIG } from '../config';
+import { logFunctionCall } from '../logger';
 import { curateF13PromptClient } from '../services/geminiApiClient';
 import type { F13DrawingKind, F13LanguageCode } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
 
 export interface NewProductInput {
   name: string;
@@ -47,7 +47,7 @@ interface AddProductModalProps {
  * Render the modal dialog for adding a product with text or photo + F13 Espresso options.
  *
  * @param props - Open state, close handler, and create callback.
- * @returns Accessible Daylight/Dark modal or null when closed.
+ * @returns Accessible studio modal or null when closed.
  */
 export function AddProductModal({
   isOpen,
@@ -63,7 +63,7 @@ export function AddProductModal({
   const [factsText, setFactsText] = useState('');
   const [language, setLanguage] = useState<F13LanguageCode>('en');
   const [kind, setKind] = useState<F13DrawingKind>('diagram');
-  const [includePhoto, setIncludePhoto] = useState(false);
+  const [includePhoto, setIncludePhoto] = useState<boolean>(APP_CONFIG.f13Espresso.alwaysRequestPhoto);
   const [curatedPrompt, setCuratedPrompt] = useState('');
   const [isCurating, setIsCurating] = useState(false);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);

@@ -33,8 +33,11 @@ import { ProductsScreen } from './components/ProductsScreen';
 import { SecurityScreen } from './components/SecurityScreen';
 import { SetupDrawer } from './components/SetupDrawer';
 import { ToastStack } from './components/ToastStack';
-import { APP_CONFIG } from './config/appConfig';
+import { TopBar } from './components/TopBar';
+import { APP_CONFIG, type ProductZonePresetId } from './config';
 import { createSeedProducts } from './data/seedProducts';
+import { logFunctionCall } from './logger';
+import { loadAllProductAssets, saveProductAssets } from './services/assetCache';
 import { CameraCoHostTracker } from './services/cameraCoHostLogic';
 import {
   enqueueLiveChatMessage,
@@ -62,11 +65,21 @@ import {
   syncProductInventoryClient,
 } from './services/partnerApiClient';
 import {
+  clampPhotoBlend,
+  flipPhotoBlend,
+  presetIdFromShiftDigit,
+  stepPhotoBlend,
+} from './services/photoReveal';
+import {
   loadProducts,
   loadSettings,
   saveProducts,
   saveSettings,
 } from './services/productStorage';
+import {
+  isSpeechRecognitionSupported,
+  SayItSeeItController,
+} from './services/sayItSeeIt';
 import { getPartLabelsTopToBottom, sceneForAI } from './services/sceneGraphBuilder';
 import { speakAndWait, stopSpeaking } from './services/voiceService';
 import type {
@@ -91,7 +104,6 @@ import type {
   SupportedLang,
   ToastItem,
 } from './types/cohost';
-import { logFunctionCall } from './utils/logger';
 
 const DEFAULT_OVERLAY_VIEW: OverlayViewConfig = {
   scale: 1,
@@ -173,9 +185,18 @@ export default function App() {
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isHotkeysOpen, setIsHotkeysOpen] = useState(false);
-  const [movePartsMode, setMovePartsMode] = useState(false);
   const [animateBuildKey, setAnimateBuildKey] = useState(1);
   const [overlayView, setOverlayView] = useState<OverlayViewConfig>(DEFAULT_OVERLAY_VIEW);
+  const [photoBlendPct, setPhotoBlendPct] = useState<number>(APP_CONFIG.photoReveal.defaultBlendPct);
+  const [zonePreset, setZonePreset] = useState<ProductZonePresetId>('right');
+  const [isBroadcastLive, setIsBroadcastLive] = useState(true);
+  const [viewerCount, setViewerCount] = useState(142);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [matchedChatId, setMatchedChatId] = useState<string | null>(null);
+  const [drawingElapsedById, setDrawingElapsedById] = useState<Record<string, number>>({});
+  const [isSayItListening, setIsSayItListening] = useState(false);
+  const [sayItTranscript, setSayItTranscript] = useState('');
+  const sayItSupported = useMemo(() => isSpeechRecognitionSupported(), []);
   const [activePartnerTag, setActivePartnerTag] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -200,7 +221,7 @@ export default function App() {
   // Local server, camera & OBS status
   const [localServerReachable, setLocalServerReachable] = useState(false);
   const [hasActiveCamera, setHasActiveCamera] = useState(false);
-  const [activeCameraLabel, setActiveCameraLabel] = useState('Studio demo feed');
+  const [activeCameraLabel, setActiveCameraLabel] = useState('Camera off');
   const [obsStatus, setObsStatus] = useState<ObsWebSocketStatus>({
     connected: false,
     connecting: false,
@@ -223,6 +244,8 @@ export default function App() {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isTourRunning, setIsTourRunning] = useState(false);
   const partnerTagTimerRef = useRef<number | null>(null);
+  const matchedChatTimerRef = useRef<number | null>(null);
+  const sayItControllerRef = useRef(new SayItSeeItController());
 
   // Camera Co-Host state
   const [cameraAiOn, setCameraAiOn] = useState(false);
@@ -259,19 +282,61 @@ export default function App() {
   const autoPinTimerRef = useRef<number | null>(null);
   const cameraInFlightRef = useRef(false);
 
-  // Sync Daylight Light Mode (default) / Studio Dark Mode class on <html>.
+  // Sync Dark (default) / Light Studio class on <html>.
   useEffect(() => {
     document.documentElement.classList.toggle('dark', currentTheme === 'dark');
   }, [currentTheme]);
+
+  // Live broadcast clock timer & subtle audience counter when LIVE.
+  useEffect(() => {
+    if (!isBroadcastLive) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((s) => {
+        const next = s + 1;
+        if (next % 6 === 0) {
+          setViewerCount((v) => Math.max(12, v + (next % 12 === 0 ? 1 : -1)));
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isBroadcastLive]);
+
+  // Hydrate offline F13 SVG + aligned photo assets from IndexedDB on mount.
+  useEffect(() => {
+    let cancelled = false;
+    void loadAllProductAssets().then((cachedMap) => {
+      if (cancelled || Object.keys(cachedMap).length === 0) return;
+      setProducts((prev) =>
+        prev.map((prod) => {
+          const entry = cachedMap[prod.id];
+          if (!entry) return prod;
+          return {
+            ...prod,
+            generatedPhotoDataUrl: entry.generatedPhotoDataUrl || prod.generatedPhotoDataUrl,
+            svgs: { ...prod.svgs, ...entry.svgs },
+          };
+        })
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Scroll to top on screen switch.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeScreen]);
 
-  // Persist products to localStorage & sync to ClickHouse Inventory (`cohost_products`).
+  // Persist products to localStorage, IndexedDB offline cache, & ClickHouse Inventory.
   useEffect(() => {
     saveProducts(products);
+    for (const prod of products) {
+      if (Object.keys(prod.svgs).length > 0 || prod.generatedPhotoDataUrl) {
+        void saveProductAssets(prod.id, prod.svgs, prod.generatedPhotoDataUrl);
+      }
+    }
     const timer = window.setTimeout(() => {
       void syncProductInventoryClient(products).catch(() => undefined);
     }, 800);
@@ -417,6 +482,7 @@ export default function App() {
       chat?: OverlayPinnedChat | null;
       layout?: StageAspect;
       animateBuild?: boolean;
+      photoBlendPct?: number;
       view?: OverlayViewConfig;
     }) => {
       const prod = overrides?.product ?? activeProduct;
@@ -436,6 +502,8 @@ export default function App() {
         layout: overrides?.layout ?? stageAspect,
         animateBuild: overrides?.animateBuild ?? false,
         photoDataUrl: prod.generatedPhotoDataUrl ?? null,
+        photoBlendPct:
+          typeof overrides?.photoBlendPct === 'number' ? overrides.photoBlendPct : photoBlendPct,
         view: overrides?.view ?? overlayView,
       };
 
@@ -455,6 +523,7 @@ export default function App() {
       pinnedChat,
       settings.serverBaseUrl,
       stageAspect,
+      photoBlendPct,
       overlayView,
     ]
   );
@@ -490,9 +559,43 @@ export default function App() {
     handleSaveSettings({ ...settings, theme: nextTheme });
   }, [currentTheme, settings, handleSaveSettings]);
 
-  const handleToggleMoveParts = useCallback(() => {
-    setMovePartsMode((v) => !v);
-  }, []);
+  const handleChangePhotoBlend = useCallback(
+    (nextPct: number) => {
+      const clamped = clampPhotoBlend(nextPct);
+      setPhotoBlendPct(clamped);
+      void syncOverlay({ photoBlendPct: clamped });
+    },
+    [syncOverlay]
+  );
+
+  const handleFlipPhotoBlend = useCallback(() => {
+    setPhotoBlendPct((prev) => {
+      const next = flipPhotoBlend(prev);
+      void syncOverlay({ photoBlendPct: next });
+      return next;
+    });
+  }, [syncOverlay]);
+
+  const handleStepPhotoBlend = useCallback(
+    (delta: number) => {
+      const direction: -1 | 1 = delta >= 0 ? 1 : -1;
+      setPhotoBlendPct((prev) => {
+        const next = stepPhotoBlend(prev, direction);
+        void syncOverlay({ photoBlendPct: next });
+        return next;
+      });
+    },
+    [syncOverlay]
+  );
+
+  const handleCopyObsUrl = useCallback(() => {
+    const obsUrl = `${window.location.origin}${APP_CONFIG.obsBrowserSource.builtInPath}?layout=${stageAspect}`;
+    void navigator.clipboard?.writeText(obsUrl).catch(() => undefined);
+    pushToast({
+      message: `Copied OBS Browser Source URL (${stageAspect === 'vertical' ? '9:16' : '16:9'}).`,
+      tone: 'success',
+    });
+  }, [stageAspect, pushToast]);
 
   const handleUpdateOverlayView = useCallback(
     (patch: Partial<OverlayViewConfig>) => {
@@ -506,13 +609,15 @@ export default function App() {
   );
 
   const handleResetOverlayView = useCallback(() => {
+    setPhotoBlendPct(0);
+    setZonePreset('right');
     setOverlayView((prev) => {
       const next: OverlayViewConfig = {
         ...DEFAULT_OVERLAY_VIEW,
         theme: prev.theme,
         build: prev.build,
       };
-      void syncOverlay({ view: next });
+      void syncOverlay({ view: next, photoBlendPct: 0 });
       return next;
     });
   }, [syncOverlay]);
@@ -520,7 +625,7 @@ export default function App() {
   const handleReplayAnimateBuild = useCallback(() => {
     setOverlayVisible(true);
     setAnimateBuildKey((k) => k + 1);
-    flashPartnerTag('F13');
+    flashPartnerTag('F13 Espresso');
     setOverlayView((prev) => {
       const next: OverlayViewConfig = { ...prev, build: prev.build + 1 };
       void syncOverlay({ visible: true, animateBuild: true, view: next });
@@ -638,6 +743,7 @@ export default function App() {
       setActiveProductId(target.id);
       setActiveHighlight(null);
       setActiveCard(null);
+      setPhotoBlendPct(0);
       setSuggestedSwitchProduct(null);
       if (autoPinTimerRef.current !== null) {
         window.clearInterval(autoPinTimerRef.current);
@@ -652,6 +758,7 @@ export default function App() {
         svg: resolveProductSvg(target, nextLang),
         highlight: null,
         card: null,
+        photoBlendPct: 0,
         lang: nextLang,
       });
     },
@@ -819,6 +926,15 @@ export default function App() {
         setChatMessages((prev) =>
           prev.map((m) => (m.id === msg.id ? { ...m, status: 'answered' } : m))
         );
+        if (targetDraft.labelText) {
+          if (matchedChatTimerRef.current !== null) {
+            window.clearTimeout(matchedChatTimerRef.current);
+          }
+          setMatchedChatId(msg.id);
+          matchedChatTimerRef.current = window.setTimeout(() => {
+            setMatchedChatId(null);
+          }, 1600);
+        }
       }
 
       await syncOverlay({
@@ -1048,6 +1164,15 @@ export default function App() {
         if (nextDraft && autoLevel !== 'off') {
           setSelectedMessageId(targetId);
           setDraft(nextDraft);
+          if (nextDraft.labelText) {
+            if (matchedChatTimerRef.current !== null) {
+              window.clearTimeout(matchedChatTimerRef.current);
+            }
+            setMatchedChatId(targetId);
+            matchedChatTimerRef.current = window.setTimeout(() => {
+              setMatchedChatId(null);
+            }, 1600);
+          }
 
           if (shouldAutoPublishDraft(autoLevel, nextDraft, evalRes.safe)) {
             handleCancelAutoSend();
@@ -1410,15 +1535,18 @@ export default function App() {
         setScrapeStageLabel('3/3 Drawing SVG…');
         flashPartnerTag('F13');
         let finalSvg = '';
+        let finalPhoto: string | null = null;
         let usedFallback = false;
         try {
           const drawn = await drawWithF13CloudOrLocal(settings.serverBaseUrl, {
             request: curatedPrompt,
             labels: true,
+            photo: APP_CONFIG.f13Espresso.alwaysRequestPhoto,
             language: activeLang,
             kind: 'diagram',
           });
           finalSvg = drawn.svg;
+          finalPhoto = drawn.photoDataUrl ?? null;
         } catch {
           usedFallback = true;
           finalSvg = buildStandaloneBlueprintSvg(query, suggestedParts);
@@ -1430,6 +1558,7 @@ export default function App() {
           webSources: domains,
           curatedPrompt,
           drawStatus: 'ready',
+          generatedPhotoDataUrl: finalPhoto ?? activeProduct.generatedPhotoDataUrl,
           svgs: {
             ...activeProduct.svgs,
             [activeLang]: finalSvg,
@@ -1695,14 +1824,18 @@ export default function App() {
 
       const runDraw = async () => {
         try {
-          const result = await drawWithF13CloudOrLocal(settings.serverBaseUrl, {
-            request: prompt,
-            labels: true,
-            language: targetLang,
-            kind: input.kind || 'diagram',
-            photo: Boolean(input.includePhoto),
-            imageDataUrl: input.photoDataUrl,
-          });
+          const result = await drawWithF13CloudOrLocal(
+            settings.serverBaseUrl,
+            {
+              request: prompt,
+              labels: true,
+              language: targetLang,
+              kind: input.kind || 'diagram',
+              photo: input.includePhoto ?? APP_CONFIG.f13Espresso.alwaysRequestPhoto,
+              imageDataUrl: input.photoDataUrl,
+            },
+            (sec) => setDrawingElapsedById((prev) => ({ ...prev, [newId]: sec }))
+          );
           setProducts((prev) =>
             prev.map((p) =>
               p.id === newId
@@ -1739,6 +1872,12 @@ export default function App() {
             retryLabel: 'Retry F13',
             onRetry: () => void runDraw(),
           });
+        } finally {
+          setDrawingElapsedById((prev) => {
+            const copy = { ...prev };
+            delete copy[newId];
+            return copy;
+          });
         }
       };
 
@@ -1747,7 +1886,87 @@ export default function App() {
     [settings.serverBaseUrl, activeLang, pushToast]
   );
 
-  // Global host keyboard shortcuts (Part B §6 — strictly ignored while typing in inputs)
+  // Quick-draw a product directly from the Show Tray when it has no F13 drawing yet.
+  const handleQuickDrawProduct = useCallback(
+    (product: Product) => {
+      logFunctionCall('App.handleQuickDrawProduct', { productId: product.id, lang: activeLang });
+      const prompt =
+        product.curatedPrompt || `Clean labelled technical product diagram of ${product.name}`;
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? { ...p, drawStatus: 'drawing' } : p))
+      );
+      void drawWithF13CloudOrLocal(
+        settings.serverBaseUrl,
+        {
+          request: prompt,
+          labels: true,
+          photo: APP_CONFIG.f13Espresso.alwaysRequestPhoto,
+          language: activeLang,
+          kind: 'diagram',
+          imageDataUrl: product.photoDataUrl,
+        },
+        (sec) => setDrawingElapsedById((prev) => ({ ...prev, [product.id]: sec }))
+      )
+        .then((result) => {
+          setProducts((prev) =>
+            prev.map((p) =>
+              p.id === product.id
+                ? {
+                    ...p,
+                    svgId: result.cacheId ?? p.svgId,
+                    drawStatus: 'ready',
+                    generatedPhotoDataUrl: result.photoDataUrl ?? p.generatedPhotoDataUrl,
+                    svgs: { ...p.svgs, [activeLang]: result.svg },
+                  }
+                : p
+            )
+          );
+          pushToast({ message: `F13 drawing ready for ${product.name}.`, tone: 'success' });
+        })
+        .catch(() => {
+          setProducts((prev) =>
+            prev.map((p) => (p.id === product.id ? { ...p, drawStatus: 'failed' } : p))
+          );
+          pushToast({ message: `Could not reach F13 for ${product.name}.`, tone: 'error' });
+        })
+        .finally(() => {
+          setDrawingElapsedById((prev) => {
+            const copy = { ...prev };
+            delete copy[product.id];
+            return copy;
+          });
+        });
+    },
+    [activeLang, settings.serverBaseUrl, pushToast]
+  );
+
+  // Hold-V "Say it, see it": voice-to-F13 live drawing
+  const handleStartSayItSeeIt = useCallback(() => {
+    if (isSayItListening) return;
+    setSayItTranscript('');
+    const started = sayItControllerRef.current.start(activeLang, {
+      onTranscript: (text) => setSayItTranscript(text),
+      onFinish: (finalText) => {
+        setIsSayItListening(false);
+        if (finalText.trim().length >= 3) {
+          pushToast({ message: `Drawing "${finalText}" with F13…`, tone: 'info' });
+          void handleScrapeAndGenerateSvg(finalText);
+        }
+      },
+      onError: (msg) => {
+        setIsSayItListening(false);
+        pushToast({ message: msg, tone: 'info' });
+      },
+    });
+    if (started) setIsSayItListening(true);
+  }, [isSayItListening, activeLang, handleScrapeAndGenerateSvg, pushToast]);
+
+  const handleStopSayItSeeIt = useCallback(() => {
+    sayItControllerRef.current.stop();
+    setIsSayItListening(false);
+  }, []);
+
+  // Global host keyboard shortcuts (ignored while typing in inputs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1772,7 +1991,12 @@ export default function App() {
           return;
         }
         if (!isEditing && activeScreen === 'live') {
-          handleHideOverlay();
+          if (activeCard) {
+            setActiveCard(null);
+            void syncOverlay({ card: null });
+          } else {
+            handleHideOverlay();
+          }
         }
         return;
       }
@@ -1787,30 +2011,45 @@ export default function App() {
 
       if (activeScreen !== 'live') return;
 
-      if (e.key >= '1' && e.key <= '9') {
-        if (e.key === '3' && !products[2]) {
-          // If fewer than 3 products, fall through to 3D mode cycle below.
-        } else if (e.key !== '3') {
-          const idx = Number(e.key) - 1;
-          if (products[idx]) {
-            e.preventDefault();
-            handlePinProduct(products[idx].id);
-          }
+      // Shift + 1..4 -> Snap F13 product zone presets (right, left, bottom, full)
+      if (e.shiftKey) {
+        const snap = presetIdFromShiftDigit(e.code);
+        if (snap) {
+          e.preventDefault();
+          setZonePreset(snap);
           return;
         }
       }
 
-      // Hotkey `3`: Cycle 3D view mode (Flat -> Tilt -> Explode -> Flat)
-      if (e.key === '3') {
-        e.preventDefault();
-        const order: OverlayViewMode[] = ['flat', 'tilt', 'explode'];
-        const nextMode = order[(order.indexOf(overlayView.mode) + 1) % order.length];
-        handleUpdateOverlayView({
-          mode: nextMode,
-          rx: nextMode === 'flat' ? 0 : nextMode === 'tilt' ? 10 : 14,
-          ry: nextMode === 'flat' ? 0 : nextMode === 'tilt' ? -12 : -18,
-        });
+      // Alt + 1..9 -> Pin Show Tray product 1–9
+      if (e.altKey && e.code >= 'Digit1' && e.code <= 'Digit9') {
+        const idx = Number(e.code.replace('Digit', '')) - 1;
+        if (products[idx]) {
+          e.preventDefault();
+          handlePinProduct(products[idx].id);
+        }
         return;
+      }
+
+      // 1..9 -> Point & speak product part 1–9 (fallback: 3 cycles 3D view if < 3 parts)
+      if (!e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1;
+        if (partLabels[idx]) {
+          e.preventDefault();
+          void handleTapSvgLabel(partLabels[idx]);
+          return;
+        }
+        if (e.key === '3') {
+          e.preventDefault();
+          const order: OverlayViewMode[] = ['flat', 'tilt', 'explode'];
+          const nextMode = order[(order.indexOf(overlayView.mode) + 1) % order.length];
+          handleUpdateOverlayView({
+            mode: nextMode,
+            rx: nextMode === 'flat' ? 0 : nextMode === 'tilt' ? 10 : 14,
+            ry: nextMode === 'flat' ? 0 : nextMode === 'tilt' ? -12 : -18,
+          });
+          return;
+        }
       }
 
       // Arrow keys (Shift = big step) move overlay card
@@ -1852,8 +2091,35 @@ export default function App() {
         return;
       }
 
-      // I / K / J / L tilt 3D angle
+      // [ / ] step Drawing <-> Photo reveal by -10% / +10%
+      if (e.key === '[') {
+        e.preventDefault();
+        handleStepPhotoBlend(-APP_CONFIG.photoReveal.stepPct);
+        return;
+      }
+      if (e.key === ']') {
+        e.preventDefault();
+        handleStepPhotoBlend(APP_CONFIG.photoReveal.stepPct);
+        return;
+      }
+
       const lower = e.key.toLowerCase();
+
+      // P flips Drawing <-> Photo reveal (0% <-> 100%)
+      if (lower === 'p') {
+        e.preventDefault();
+        handleFlipPhotoBlend();
+        return;
+      }
+
+      // Hold V -> Say it, see it
+      if (lower === 'v' && !e.repeat) {
+        e.preventDefault();
+        handleStartSayItSeeIt();
+        return;
+      }
+
+      // I / K / J / L tilt 3D angle
       if (lower === 'i' || lower === 'k' || lower === 'j' || lower === 'l') {
         e.preventDefault();
         const nextMode: OverlayViewMode = overlayView.mode === 'flat' ? 'tilt' : overlayView.mode;
@@ -1880,15 +2146,9 @@ export default function App() {
         return;
       }
 
-      if (lower === 'b' || lower === 'a') {
+      if (lower === 'b') {
         e.preventDefault();
         handleReplayAnimateBuild();
-        return;
-      }
-
-      if (lower === 'm') {
-        e.preventDefault();
-        handleToggleMoveParts();
         return;
       }
 
@@ -1910,25 +2170,43 @@ export default function App() {
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'v' && isSayItListening) {
+        handleStopSayItSeeIt();
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [
     activeScreen,
     products,
+    partLabels,
     overlayVisible,
     overlayView,
+    activeCard,
     draft,
     isSetupOpen,
     isAddProductOpen,
     isHotkeysOpen,
+    isSayItListening,
     handlePinProduct,
+    handleTapSvgLabel,
     handleShowOverlay,
     handleHideOverlay,
     handleShowComposerOnStream,
     handleReplayAnimateBuild,
-    handleToggleMoveParts,
+    handleFlipPhotoBlend,
+    handleStepPhotoBlend,
+    handleStartSayItSeeIt,
+    handleStopSayItSeeIt,
     handleUpdateOverlayView,
     handleResetOverlayView,
+    syncOverlay,
   ]);
 
   const handleUpdateProduct = useCallback((updated: Product) => {
@@ -1941,22 +2219,43 @@ export default function App() {
     setActiveProductId(seeded[0].id);
     setActiveHighlight(null);
     setActiveCard(null);
+    setPhotoBlendPct(0);
     pushToast({ message: 'Catalog reset to the 3 seeded products.', tone: 'info' });
   }, [pushToast]);
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#12151C] pb-[72px] transition-colors duration-200 dark:bg-[#0B0D12] dark:text-[#F4F6FA] min-[1100px]:pb-0 min-[1100px]:pl-[76px]">
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0F1218] pb-[64px] dark:bg-[#0B0D12] dark:text-[#E8EAF0] min-[1100px]:pb-0">
+      {/* Full-Width 56px Top Bar */}
+      <TopBar
+        isBroadcastLive={isBroadcastLive}
+        viewerCount={viewerCount}
+        elapsedSec={elapsedSec}
+        obsConnected={obsStatus.connected || localServerReachable}
+        autoLevel={autoLevel}
+        theme={currentTheme}
+        onToggleBroadcastLive={() => {
+          setIsBroadcastLive((live) => {
+            const next = !live;
+            if (next) handleShowOverlay();
+            return next;
+          });
+        }}
+        onOpenSetup={() => setIsSetupOpen(true)}
+        onChangeAutoLevel={handleChangeAutoLevel}
+        onToggleTheme={handleToggleTheme}
+        onOpenHotkeys={() => setIsHotkeysOpen(true)}
+        onGoHome={() => setActiveScreen('live')}
+      />
+
+      {/* 72px Left Navigation Rail (below 56px TopBar) & Mobile Bottom Bar */}
       <NavRail
         activeScreen={activeScreen}
         obsConnected={obsStatus.connected || localServerReachable}
-        theme={currentTheme}
         onSelectScreen={setActiveScreen}
-        onToggleTheme={handleToggleTheme}
-        onOpenHotkeys={() => setIsHotkeysOpen(true)}
         onOpenSetup={() => setIsSetupOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1680px] p-3">
+      <main className="mx-auto max-w-[1840px] px-3 pt-[68px] pb-3 min-[1100px]:pl-[84px]">
         {activeScreen === 'live' && activeProduct && (
           <LiveScreen
             products={products}
@@ -1964,24 +2263,24 @@ export default function App() {
             activeLang={activeLang}
             activeSvg={activeSvg}
             overlayVisible={overlayVisible}
+            isBroadcastLive={isBroadcastLive}
             activeHighlight={activeHighlight}
             activeCard={activeCard}
             pinnedChat={pinnedChat}
             partLabels={partLabels}
             theme={currentTheme}
             stageAspect={stageAspect}
-            serverBaseUrl={settings.serverBaseUrl}
-            localServerReachable={localServerReachable}
-            obsConnected={obsStatus.connected}
-            movePartsMode={movePartsMode}
             animateBuildKey={animateBuildKey}
             overlayView={overlayView}
+            photoBlendPct={photoBlendPct}
+            zonePreset={zonePreset}
             activePartnerTag={activePartnerTag}
+            drawingElapsedById={drawingElapsedById}
             chatMessages={chatMessages}
             selectedMessageId={selectedMessageId}
+            matchedChatId={matchedChatId}
             isDemoRunning={isDemoRunning}
             isEvaluatingChat={isEvaluatingChat}
-            autoLevel={autoLevel}
             draft={draft}
             autoSendSecondsLeft={autoSendSecondsLeft}
             isScrapingTavily={isScrapingTavily}
@@ -1989,6 +2288,9 @@ export default function App() {
             scrapeStageLabel={scrapeStageLabel}
             isSpeaking={isSpeaking}
             isTourRunning={isTourRunning}
+            isSayItListening={isSayItListening}
+            sayItTranscript={sayItTranscript}
+            sayItSupported={sayItSupported}
             cameraAiOn={cameraAiOn}
             cameraReconnecting={cameraReconnecting}
             latestThumbUrl={latestThumbUrl}
@@ -2006,8 +2308,10 @@ export default function App() {
             onToggleDemoChat={() => void handleToggleDemoChat()}
             onSendNextDemo={handleSendNextDemo}
             onToggleStageAspect={handleToggleStageAspect}
-            onToggleMoveParts={handleToggleMoveParts}
             onReplayAnimateBuild={handleReplayAnimateBuild}
+            onChangePhotoBlend={handleChangePhotoBlend}
+            onFlipPhotoBlend={handleFlipPhotoBlend}
+            onSelectZonePreset={setZonePreset}
             onUpdateOverlayView={handleUpdateOverlayView}
             onResetOverlayView={handleResetOverlayView}
             onShowOverlay={handleShowOverlay}
@@ -2016,13 +2320,12 @@ export default function App() {
             onClearPinnedChat={handleClearPinnedChat}
             onSceneGraphExtracted={handleSceneGraphExtracted}
             onTapSvgLabel={(lbl) => void handleTapSvgLabel(lbl)}
-            onOpenSetup={() => setIsSetupOpen(true)}
+            onCopyObsUrl={handleCopyObsUrl}
             onOpenHotkeys={() => setIsHotkeysOpen(true)}
             onCameraStateChange={(active, label) => {
               setHasActiveCamera(active);
               setActiveCameraLabel(label);
             }}
-            onChangeAutoLevel={handleChangeAutoLevel}
             onCancelAutoSend={handleCancelAutoSend}
             onUpdateDraft={setDraft}
             onShowComposerOnStream={handleShowComposerOnStream}
@@ -2032,6 +2335,8 @@ export default function App() {
             onScrapeTavily={() => void handleScrapeTavily()}
             onScrapeAndGenerateSvg={(q) => void handleScrapeAndGenerateSvg(q)}
             onToggleAudioTour={() => void handleToggleAudioTour()}
+            onStartSayItSeeIt={handleStartSayItSeeIt}
+            onStopSayItSeeIt={handleStopSayItSeeIt}
             onToggleCameraAi={() => setCameraAiOn((v) => !v)}
             onAcceptSwitchProduct={(id) => handlePinProduct(id)}
             onDismissSwitchProduct={() => {
@@ -2043,6 +2348,7 @@ export default function App() {
               }
             }}
             onPinProduct={(id) => handlePinProduct(id)}
+            onQuickDrawProduct={handleQuickDrawProduct}
             onReorderProducts={handleReorderProducts}
             onOpenAddProduct={() => setIsAddProductOpen(true)}
           />

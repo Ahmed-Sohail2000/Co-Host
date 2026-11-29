@@ -39,17 +39,17 @@ export function HotkeysModal({ isOpen, onClose }: HotkeysModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="cohost-panel-enter w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-white/12 dark:bg-[#0D111A] dark:text-slate-100">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-white/10">
+      <div className="cohost-panel-enter w-full max-w-lg overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white text-[#0F1218] shadow-2xl dark:border-[#232836] dark:bg-[#12151C] dark:text-[#E8EAF0]">
+        <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#232836]">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-500/12 text-teal-700 dark:bg-[#19E3C4]/15 dark:text-[#19E3C4]">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#14B8A6]/12 text-[#14B8A6]">
               <Keyboard className="h-4 w-4" aria-hidden="true" />
             </span>
             <div>
               <h2 id="hotkeys-modal-title" className="font-display text-lg font-bold">
-                Live Studio Hotkeys
+                Co-Host Studio Hotkeys
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#5B6474] dark:text-[#8A91A3]">
                 Active whenever you are not typing inside a form field.
               </p>
             </div>
@@ -59,32 +59,32 @@ export function HotkeysModal({ isOpen, onClose }: HotkeysModalProps) {
             aria-label="Close keyboard shortcuts"
             data-testid="close-hotkeys-modal-btn"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white cursor-pointer"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E7EC] text-[#5B6474] transition-colors hover:bg-[#F6F7F9] hover:text-[#0F1218] dark:border-[#232836] dark:text-[#8A91A3] dark:hover:bg-[#181C25] dark:hover:text-[#E8EAF0] cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="divide-y divide-slate-100 px-5 py-2 dark:divide-white/8">
+        <div className="max-h-[65vh] divide-y divide-[#E4E7EC]/70 overflow-y-auto px-5 py-2 dark:divide-[#232836]">
           {APP_CONFIG.hotkeys.map((item) => (
             <div
               key={item.key}
-              className="flex items-center justify-between gap-4 py-3 text-sm"
+              className="flex items-center justify-between gap-4 py-2.5 text-sm"
             >
-              <span className="text-slate-700 dark:text-slate-200">{item.action}</span>
-              <kbd className="inline-flex min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1 font-mono-tabular text-xs font-bold text-slate-800 shadow-[0_1px_0_rgba(15,23,42,0.08)] dark:border-white/15 dark:bg-white/8 dark:text-[#19E3C4]">
+              <span className="text-[#0F1218] dark:text-[#E8EAF0]">{item.action}</span>
+              <kbd className="inline-flex shrink-0 min-w-[44px] items-center justify-center rounded-lg border border-[#E4E7EC] bg-[#F6F7F9] px-2.5 py-1 font-mono-tabular text-xs font-bold text-[#0F1218] dark:border-[#232836] dark:bg-[#181C25] dark:text-[#14B8A6]">
                 {item.key}
               </kbd>
             </div>
           ))}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs text-slate-500 dark:border-white/10 dark:bg-black/25 dark:text-slate-400">
-          <span>Tip: Press M on Live Stage to drag SVG labels & parts.</span>
+        <div className="flex items-center justify-between border-t border-[#E4E7EC] bg-[#F6F7F9] px-5 py-3 text-xs text-[#5B6474] dark:border-[#232836] dark:bg-[#0B0D12] dark:text-[#8A91A3]">
+          <span>Tip: Press P to flip Drawing ↔ Photo, or Shift+1–4 to snap the F13 zone.</span>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-700 dark:bg-[#19E3C4] dark:text-slate-950 dark:hover:opacity-90 cursor-pointer"
+            className="rounded-lg bg-[#14B8A6] px-3 py-1.5 text-xs font-semibold text-[#0B0D12] transition-opacity hover:opacity-90 cursor-pointer"
           >
             Done
           </button>

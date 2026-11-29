@@ -20,8 +20,8 @@ import {
   type GenerateContentParameters,
   type GenerateContentResponse,
 } from '@google/genai';
-import { APP_CONFIG } from '../config/appConfig';
-import { logFunctionCall, logGenAiCall } from '../utils/logger';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { logFunctionCall, logGenAiCall } from '../utils/logger.ts';
 
 let sharedClient: GoogleGenAI | null = null;
 

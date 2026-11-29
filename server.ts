@@ -22,11 +22,10 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
-import { createGeminiRouter } from './src/server/geminiRoutes';
-import { createObsRelayRouter } from './src/server/obsRelayService';
-import { createPartnerRouter } from './src/server/partnerRoutes';
-import { logFunctionCall } from './src/utils/logger';
+import { createGeminiRouter } from './src/server/geminiRoutes.ts';
+import { createObsRelayRouter } from './src/server/obsRelayService.ts';
+import { createPartnerRouter } from './src/server/partnerRoutes.ts';
+import { logFunctionCall } from './src/utils/logger.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,13 +51,15 @@ function readCliArg(flagName: string): string | undefined {
 }
 
 /**
- * Bootstrap and start the Co-Host Express server on port 3000.
+ * Bootstrap and start the Co-Host Express server on port 3000 (dev) or PORT (prod).
  */
 async function startServer(): Promise<void> {
+  const isProd = process.env.NODE_ENV === 'production';
   logFunctionCall('startServer', { nodeEnv: process.env.NODE_ENV ?? 'development' });
 
   const app = express();
-  const port = Number(readCliArg('port') ?? process.env.PORT ?? 3000);
+  const cliPort = readCliArg('port');
+  const port = Number(cliPort ?? (isProd ? (process.env.PORT ?? 3000) : 3000));
   const host = readCliArg('host') ?? process.env.HOST ?? '0.0.0.0';
 
   // Allow up to 12 MB JSON bodies to handle webcam frame captures safely.
@@ -71,18 +72,18 @@ async function startServer(): Promise<void> {
 
   // Lightweight health endpoint.
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, app: 'Co-Host' });
+    res.json({ ok: true, app: 'Co-Host Studio' });
   });
 
-  const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(__dirname, 'dist');
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
+        hmr: false,
       },
       appType: 'spa',
     });
@@ -98,6 +99,10 @@ async function startServer(): Promise<void> {
     console.info(`[CoHost] Server listening on http://${host}:${port}`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[CoHost] Unhandled promise rejection:', reason);
+});
 
 startServer().catch((err) => {
   console.error('[CoHost] Failed to start server:', err);

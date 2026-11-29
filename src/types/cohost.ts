@@ -225,6 +225,7 @@ export interface OverlayStatePayload {
   layout?: StageAspect;
   animateBuild?: boolean;
   photoDataUrl?: string | null;
+  photoBlendPct?: number;
   view?: OverlayViewConfig;
 }
 

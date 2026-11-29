@@ -17,7 +17,7 @@
  */
 
 import type { PartnerHealthItem, TavilySearchResult } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 const TAVILY_ENDPOINT = 'https://api.tavily.com/search';
 

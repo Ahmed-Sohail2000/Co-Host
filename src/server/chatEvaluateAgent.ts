@@ -22,11 +22,11 @@
  */
 
 import { ThinkingLevel, Type } from '@google/genai';
-import { APP_CONFIG } from '../config/appConfig';
-import { cleanText, quickGuard } from '../services/chatSecurity';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { cleanText, quickGuard } from '../services/chatSecurity.ts';
 import type { ChatEvaluateResult, SceneForAI, SupportedLang } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
-import { runGeminiGenerateContent } from './geminiClient';
+import { logFunctionCall } from '../utils/logger.ts';
+import { runGeminiGenerateContent } from './geminiClient.ts';
 
 const PRICE_OR_STOCK_REGEX =
   /\b(price|cost|discount|coupon|promo|deal|sale|how much|stock|left in stock|available|inventory|shipping cost|refund|warranty)\b/i;

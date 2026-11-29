@@ -32,7 +32,7 @@ import type {
   Product,
   StatsRow,
 } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 export interface CleanClickHouseEvent {
   ts: number;

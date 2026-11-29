@@ -19,9 +19,9 @@
  * - Verifying live Gradium connectivity in Settings with a harmless cached probe.
  */
 
-import { APP_CONFIG } from '../config/appConfig';
+import { APP_CONFIG } from '../config/appConfig.ts';
 import type { PartnerHealthItem, SupportedLang } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 export interface GradiumTtsResult {
   ok: boolean;

@@ -30,7 +30,7 @@
 
 import express, { type Request, type Response, type Router } from 'express';
 import type { OverlayStatePayload } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 interface StoredObsState {
   v: number;
@@ -93,7 +93,7 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
   <title>Co-Host OBS Browser Source Overlay</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@500;600&family=Public+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -103,8 +103,8 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       height: 100%;
       overflow: hidden;
       background-color: rgba(0, 0, 0, 0);
-      font-family: 'Public Sans', system-ui, -apple-system, sans-serif;
-      color: #F8FAFC;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #E8EAF0;
     }
     #stage {
       position: relative;
@@ -112,7 +112,8 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       height: 100vh;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-end;
+      gap: 24px;
       padding: 36px;
       pointer-events: none;
       opacity: 0;
@@ -124,36 +125,37 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       transform: translateY(0);
     }
     #stage.landscape {
-      flex-direction: row;
+      flex-direction: row-reverse;
       align-items: flex-end;
+      justify-content: space-between;
       gap: 32px;
       padding: 40px 48px;
     }
     .glass {
-      background: rgba(11, 15, 24, 0.80);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 22px;
-      box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.65);
+      background: rgba(18, 21, 28, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 16px;
     }
     #svg-panel {
       position: relative;
-      width: 100%;
-      max-width: 780px;
-      margin: 0 auto;
-      padding: 20px;
-      background: rgba(18, 21, 28, 0.90);
+      width: 52%;
+      max-width: 560px;
+      margin-left: auto;
+      padding: 16px;
+      background: rgba(18, 21, 28, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 24px;
-      box-shadow: 0 26px 64px -20px rgba(0, 0, 0, 0.6);
+      border-radius: 18px;
       overflow: hidden;
       transform-style: preserve-3d;
       transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1), background 220ms ease;
     }
     #svg-panel.card-light {
-      background: rgba(255, 255, 255, 0.96);
-      border-color: rgba(18, 21, 28, 0.10);
+      background: rgba(255, 255, 255, 0.86);
+      border-color: rgba(15, 18, 24, 0.12);
     }
     #svg-panel.mode-explode svg path,
     #svg-panel.mode-explode svg rect,
@@ -165,24 +167,45 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
     }
     #stage.landscape #svg-panel {
       margin: 0;
-      width: 46%;
-      max-width: 760px;
+      width: 34%;
+      max-width: 620px;
     }
     #svg-mount {
       position: relative;
       width: 100%;
-      aspect-ratio: 4 / 3;
+      aspect-ratio: 1 / 1;
       display: flex;
       align-items: center;
       justify-content: center;
       background: #ffffff;
-      border-radius: 16px;
+      border-radius: 12px;
       overflow: hidden;
     }
     #svg-mount svg {
       width: 100%;
       height: 100%;
       display: block;
+    }
+    #photo-wipe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+      clip-path: inset(0 100% 0 0);
+      transition: clip-path 120ms ease-out;
+      pointer-events: none;
+    }
+    #photo-wipe-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #14B8A6;
+      box-shadow: 0 0 10px rgba(20, 184, 166, 0.8);
+      display: none;
+      pointer-events: none;
     }
     #svg-mount.animate-build path,
     #svg-mount.animate-build line,
@@ -191,7 +214,7 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
     #svg-mount.animate-build rect,
     #svg-mount.animate-build circle {
       stroke-dasharray: 1200;
-      animation: drawStroke 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: drawStroke 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
     @keyframes drawStroke {
       from { stroke-dashoffset: 1200; opacity: 0.2; }
@@ -202,12 +225,12 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       width: 58px;
       height: 58px;
       border-radius: 9999px;
-      border: 4px solid #19E3C4;
-      background: rgba(25, 227, 196, 0.18);
-      box-shadow: 0 0 28px rgba(25, 227, 196, 0.75);
+      border: 4px solid #14B8A6;
+      background: rgba(20, 184, 166, 0.18);
+      box-shadow: 0 0 24px rgba(20, 184, 166, 0.72);
       transform: translate(-50%, -50%);
       display: none;
-      animation: pulseRing 1.15s ease-in-out infinite;
+      animation: pulseRing 1.2s ease-in-out infinite;
     }
     @keyframes pulseRing {
       0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.92; }
@@ -216,7 +239,7 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
     #lower-stack {
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
       width: 100%;
       max-width: 780px;
       margin: 0 auto;
@@ -228,7 +251,7 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
     }
     #answer-card {
       display: none;
-      padding: 24px 28px;
+      padding: 20px 24px;
     }
     #answer-card.show { display: block; }
     #answer-meta {
@@ -236,46 +259,46 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       align-items: center;
       justify-content: space-between;
       gap: 14px;
-      margin-bottom: 10px;
-      font-size: 22px;
-      color: #CBD5E1;
+      margin-bottom: 8px;
+      font-size: 20px;
+      color: #8A91A3;
     }
     #answer-part {
-      color: #19E3C4;
-      font-family: 'Bricolage Grotesque', sans-serif;
+      color: #14B8A6;
+      font-family: 'Space Grotesk', sans-serif;
       font-weight: 700;
     }
     #answer-source {
-      color: #FFB020;
+      color: #F5B544;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 19px;
-      font-weight: 600;
+      font-size: 18px;
+      font-weight: 500;
     }
     #answer-text {
       margin: 0;
-      font-size: 32px;
+      font-size: 30px;
       line-height: 1.32;
       font-weight: 600;
-      color: #FFFFFF;
+      color: #E8EAF0;
     }
     #product-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 20px 26px;
+      padding: 18px 24px;
       gap: 18px;
     }
     #product-name {
-      font-family: 'Bricolage Grotesque', sans-serif;
-      font-size: 30px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 28px;
       font-weight: 700;
-      color: #FFFFFF;
+      color: #E8EAF0;
     }
     #product-price {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 30px;
+      font-size: 28px;
       font-weight: 600;
-      color: #19E3C4;
+      color: #F5B544;
     }
     #standby-hint {
       position: fixed;
@@ -284,7 +307,7 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       padding: 10px 16px;
       font-size: 14px;
       font-family: 'JetBrains Mono', monospace;
-      color: #94A3B8;
+      color: #8A91A3;
       opacity: 0.72;
       display: none;
     }
@@ -292,10 +315,12 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
   </style>
 </head>
 <body>
-  <div id="standby-hint" class="glass">OBS Browser Source Connected · Waiting for Co-Host Show</div>
+  <div id="standby-hint" class="glass">OBS Browser Source Connected · Waiting for Co-Host Studio</div>
   <main id="stage" class="${defaultLayout}" data-obs-ready="true">
     <section id="svg-panel">
       <div id="svg-mount"></div>
+      <img id="photo-wipe" alt="Aligned F13 product photo" />
+      <div id="photo-wipe-line"></div>
       <div id="spotlight-ring"></div>
     </section>
     <section id="lower-stack">
@@ -320,6 +345,8 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
       var showStandby = params.get('preview') === '1';
       var stageEl = document.getElementById('stage');
       var svgMountEl = document.getElementById('svg-mount');
+      var photoWipeEl = document.getElementById('photo-wipe');
+      var photoLineEl = document.getElementById('photo-wipe-line');
       var ringEl = document.getElementById('spotlight-ring');
       var cardEl = document.getElementById('answer-card');
       var partEl = document.getElementById('answer-part');
@@ -386,7 +413,7 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
           }
         }
         if (!matched) return;
-        matched.style.fill = '#0D9488';
+        matched.style.fill = '#14B8A6';
         matched.style.fontWeight = '700';
         var rect = matched.getBoundingClientRect();
         var parentRect = svgMountEl.getBoundingClientRect();
@@ -434,9 +461,27 @@ function renderObsOverlayHtml(defaultLayout: 'vertical' | 'landscape'): string {
           sanitizeAndMountSvg(lastSvgMarkup, Boolean(st.animateBuild || buildChanged));
         }
 
+        var blend = typeof st.photoBlendPct === 'number' ? Math.max(0, Math.min(100, st.photoBlendPct)) : 0;
+        if (st.photoDataUrl && blend > 0) {
+          if (photoWipeEl.getAttribute('src') !== st.photoDataUrl) {
+            photoWipeEl.setAttribute('src', st.photoDataUrl);
+          }
+          photoWipeEl.style.display = 'block';
+          photoWipeEl.style.clipPath = 'inset(0 ' + (100 - blend) + '% 0 0)';
+          if (blend < 100) {
+            photoLineEl.style.display = 'block';
+            photoLineEl.style.left = blend + '%';
+          } else {
+            photoLineEl.style.display = 'none';
+          }
+        } else {
+          photoWipeEl.style.display = 'none';
+          photoLineEl.style.display = 'none';
+        }
+
         if (st.card && (st.card.a || st.card.text)) {
           partEl.textContent = st.highlight || (st.askedBy ? 'Asked by ' + st.askedBy : 'Co-Host');
-          sourceEl.textContent = st.card.source ? 'Verified · ' + st.card.source : 'Seller info';
+          sourceEl.textContent = st.card.source ? 'Verified · ' + st.card.source : 'Seller facts';
           textEl.textContent = st.card.a || st.card.text;
           cardEl.classList.add('show');
         } else {

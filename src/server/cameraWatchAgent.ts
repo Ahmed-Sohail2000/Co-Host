@@ -20,10 +20,10 @@
  */
 
 import { ThinkingLevel, Type } from '@google/genai';
-import { APP_CONFIG } from '../config/appConfig';
+import { APP_CONFIG } from '../config/appConfig.ts';
 import type { CameraWatchResult } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
-import { runGeminiGenerateContent } from './geminiClient';
+import { logFunctionCall } from '../utils/logger.ts';
+import { runGeminiGenerateContent } from './geminiClient.ts';
 
 export interface CameraWatchInput {
   frameDataUrl: string;

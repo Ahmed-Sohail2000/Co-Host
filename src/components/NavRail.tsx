@@ -1,39 +1,30 @@
 /**
- * Left Navigation Rail (Desktop) & Bottom Tab Bar (Mobile < 1100px)
+ * Left Navigation Rail (72px Desktop below 56px TopBar) & Mobile Bottom Bar
  *
  * Feature Overview:
- * Provides Co-Host's primary 4-screen navigation (**Live**, **Products**,
- * **Dashboard**, **Credits**), a Daylight Light / Studio Dark theme toggle,
- * a **Hotkeys (`?`)** trigger, and the **Setup** gear trigger for the OBS
- * Browser Source & WebSocket checklist drawer.
+ * Provides clean 4-screen studio navigation (`Live`, `Products`, `Dashboard`,
+ * `Credits`) with `Setup` anchored at the bottom. The active screen receives a
+ * crisp `#14B8A6` teal pill background and clear label.
  *
- * Use Cases:
- * - Keeping maximum horizontal canvas width for the 3-column Live Studio.
- * - Switching smoothly between Daylight Light Mode and Studio Dark Mode.
- * - Delivering one-handed mobile live-stream navigation on phones.
+ * Live Show Use Cases:
+ * - Switching quickly between Live broadcast, Product editor, ClickHouse Dashboard,
+ *   and Aikido/Partner Credits while preserving maximum canvas width.
+ *
+ * Inputs / Outputs:
+ * - Receives `activeScreen`, `obsConnected`, `onSelectScreen`, `onOpenSetup`.
+ *
+ * Partners Used:
+ * - OBS Studio (Setup drawer trigger).
  */
 
-import {
-  BarChart3,
-  Keyboard,
-  Moon,
-  Package,
-  Radio,
-  Settings,
-  ShieldCheck,
-  Sun,
-} from 'lucide-react';
-import { CoHostLogo } from './CoHostLogo';
+import { BarChart3, Package, Radio, Settings, ShieldCheck } from 'lucide-react';
+import { logFunctionCall } from '../logger';
 import type { ActiveScreen } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
 
 interface NavRailProps {
   activeScreen: ActiveScreen;
   obsConnected: boolean;
-  theme: 'light' | 'dark';
   onSelectScreen: (screen: ActiveScreen) => void;
-  onToggleTheme: () => void;
-  onOpenHotkeys: () => void;
   onOpenSetup: () => void;
 }
 
@@ -49,18 +40,15 @@ const NAV_ITEMS: Array<{
 ];
 
 /**
- * Render the responsive Co-Host navigation rail and mobile bottom bar.
+ * Render the 72px desktop left rail (under the 56px TopBar) and mobile bottom bar.
  *
- * @param props - Active screen, OBS status, theme state, and rail triggers.
- * @returns Desktop left rail + mobile bottom navigation bar.
+ * @param props - Active screen, OBS connection flag, and navigation handlers.
+ * @returns Responsive navigation elements.
  */
 export function NavRail({
   activeScreen,
   obsConnected,
-  theme,
   onSelectScreen,
-  onToggleTheme,
-  onOpenHotkeys,
   onOpenSetup,
 }: NavRailProps) {
   const handleSelect = (screen: ActiveScreen) => {
@@ -70,105 +58,63 @@ export function NavRail({
 
   return (
     <>
-      {/* Desktop Left Navigation Rail (>= 1100px) */}
+      {/* Desktop Left Navigation Rail (72px wide, below 56px TopBar) */}
       <aside
         aria-label="Primary navigation"
-        className="fixed inset-y-0 left-0 z-40 hidden w-[76px] flex-col items-center justify-between border-r border-slate-200/90 bg-white/95 py-4 shadow-[1px_0_20px_rgba(18,21,28,0.04)] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#0B0D12]/95 min-[1100px]:flex"
+        className="fixed top-[56px] bottom-0 left-0 z-40 hidden w-[72px] flex-col items-center justify-between border-r border-[#E4E7EC] bg-white py-3 dark:border-[#232836] dark:bg-[#12151C] min-[1100px]:flex"
       >
-        <div className="flex flex-col items-center gap-6">
-          <a
-            href="#live"
-            aria-label="Co-Host Live Studio"
-            onClick={(e) => {
-              e.preventDefault();
-              handleSelect('live');
-            }}
-            className="transition-transform hover:scale-105"
-          >
-            <CoHostLogo size={42} />
-          </a>
+        <nav role="tablist" aria-label="Studio screens" className="flex flex-col items-center gap-2">
+          {NAV_ITEMS.map(({ id, label, Icon }) => {
+            const isActive = activeScreen === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-label={label}
+                title={label}
+                data-testid={`nav-rail-${id}`}
+                onClick={() => handleSelect(id)}
+                className={`flex w-[58px] flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-2 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'bg-[#14B8A6] font-semibold text-[#0B0D12]'
+                    : 'text-[#5B6474] hover:bg-[#F6F7F9] hover:text-[#0F1218] dark:text-[#8A91A3] dark:hover:bg-[#181C25] dark:hover:text-[#E8EAF0]'
+                }`}
+              >
+                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span className="leading-none">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-          <nav role="tablist" aria-label="Screens" className="flex flex-col items-center gap-1.5">
-            {NAV_ITEMS.map(({ id, label, Icon }) => {
-              const isActive = activeScreen === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  aria-label={label}
-                  data-testid={`nav-rail-${id}`}
-                  onClick={() => handleSelect(id)}
-                  className={`group flex min-h-[54px] w-[60px] flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-[11px] font-semibold transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-teal-500/12 text-teal-700 ring-1 ring-teal-500/25 dark:bg-[#19E3C4]/15 dark:text-[#19E3C4] dark:ring-[#19E3C4]/30'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-100'
-                  }`}
-                >
-                  <Icon className="h-[19px] w-[19px] shrink-0" aria-hidden="true" />
-                  <span className="whitespace-nowrap leading-none">{label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Utility Stack: Theme Toggle, Hotkeys (?), and OBS Setup */}
-        <div className="flex flex-col items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="theme-toggle-btn"
-            aria-label={theme === 'light' ? 'Switch to dark studio mode' : 'Switch to light daylight mode'}
-            title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-            onClick={() => {
-              logFunctionCall('NavRail.onToggleTheme', { current: theme });
-              onToggleTheme();
-            }}
-            className="flex h-10 w-[56px] items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/8 dark:hover:text-white cursor-pointer"
-          >
-            {theme === 'light' ? (
-              <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
-            ) : (
-              <Sun className="h-[18px] w-[18px] text-[#FFB020]" aria-hidden="true" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            data-testid="open-hotkeys-btn"
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-            onClick={() => {
-              logFunctionCall('NavRail.openHotkeys');
-              onOpenHotkeys();
-            }}
-            className="flex h-10 w-[56px] items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/8 dark:hover:text-white cursor-pointer"
-          >
-            <Keyboard className="h-[18px] w-[18px]" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            data-testid="open-setup-rail-btn"
-            aria-label="OBS and server setup"
-            onClick={() => {
-              logFunctionCall('NavRail.openSetup');
-              onOpenSetup();
-            }}
-            className="relative flex min-h-[50px] w-[60px] flex-col items-center justify-center gap-1 rounded-2xl text-[11px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white cursor-pointer"
-          >
-            <Settings className="h-[19px] w-[19px] shrink-0" aria-hidden="true" />
-            <span className="whitespace-nowrap leading-none">Setup</span>
-            {obsConnected && <span className="sr-only">OBS connected</span>}
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="open-setup-rail-btn"
+          aria-label="OBS and server setup"
+          title="OBS & Server Setup"
+          onClick={() => {
+            logFunctionCall('NavRail.openSetup');
+            onOpenSetup();
+          }}
+          className="relative flex w-[58px] flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-2 text-[11px] font-medium text-[#5B6474] hover:bg-[#F6F7F9] hover:text-[#0F1218] dark:text-[#8A91A3] dark:hover:bg-[#181C25] dark:hover:text-[#E8EAF0] cursor-pointer"
+        >
+          <Settings className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <span className="leading-none">Setup</span>
+          {obsConnected && (
+            <span
+              className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-[#14B8A6]"
+              aria-hidden="true"
+            />
+          )}
+        </button>
       </aside>
 
-      {/* Mobile Bottom Tab Bar (< 1100px, height 60px <= 15% of 844px viewport) */}
+      {/* Mobile Bottom Tab Bar (< 1100px) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[60px] grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur-md dark:border-white/10 dark:bg-[#0B0D14]/95 min-[1100px]:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-[58px] grid-cols-5 border-t border-[#E4E7EC] bg-white dark:border-[#232836] dark:bg-[#12151C] min-[1100px]:hidden"
       >
         {NAV_ITEMS.map(({ id, label, Icon }) => {
           const isActive = activeScreen === id;
@@ -179,14 +125,14 @@ export function NavRail({
               aria-current={isActive ? 'page' : undefined}
               aria-label={label}
               onClick={() => handleSelect(id)}
-              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
                 isActive
-                  ? 'text-teal-700 dark:text-[#19E3C4]'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  ? 'text-[#14B8A6] font-semibold'
+                  : 'text-[#5B6474] dark:text-[#8A91A3]'
               }`}
             >
-              <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span className="whitespace-nowrap">{label}</span>
+              <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+              <span>{label}</span>
             </button>
           );
         })}
@@ -194,10 +140,10 @@ export function NavRail({
           type="button"
           aria-label="OBS and server setup"
           onClick={onOpenSetup}
-          className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+          className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-[#5B6474] dark:text-[#8A91A3] cursor-pointer"
         >
-          <Settings className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span className="whitespace-nowrap">Setup</span>
+          <Settings className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+          <span>Setup</span>
         </button>
       </nav>
     </>

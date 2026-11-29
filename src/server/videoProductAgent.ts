@@ -21,16 +21,16 @@
  */
 
 import { ThinkingLevel, Type } from '@google/genai';
-import { APP_CONFIG } from '../config/appConfig';
-import { cleanText } from '../services/chatSecurity';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { cleanText } from '../services/chatSecurity.ts';
 import type {
   ExtractedVideoProduct,
   LabelExplanationResult,
   SupportedLang,
   TavilySearchResult,
 } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
-import { runGeminiGenerateContent } from './geminiClient';
+import { logFunctionCall } from '../utils/logger.ts';
+import { runGeminiGenerateContent } from './geminiClient.ts';
 
 /**
  * Deterministically clean and normalize Gemini's extracted video product output.

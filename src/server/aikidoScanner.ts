@@ -23,9 +23,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { sanitizeSvgString } from '../services/svgSanitizer';
+import { sanitizeSvgString } from '../services/svgSanitizer.ts';
 import type { AikidoAuditReport, AikidoFinding, AikidoScanReport } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 interface SecurityRule {
   id: string;

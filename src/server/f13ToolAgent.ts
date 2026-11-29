@@ -24,12 +24,12 @@
  */
 
 import { type FunctionDeclaration, ThinkingLevel, Type } from '@google/genai';
-import { APP_CONFIG } from '../config/appConfig';
-import { cleanText } from '../services/chatSecurity';
-import { validateAnswerAgainstScene } from '../services/responseValidators';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { cleanText } from '../services/chatSecurity.ts';
+import { validateAnswerAgainstScene } from '../services/responseValidators.ts';
 import type { SceneForAI, SupportedLang, ToolRouteResult } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
-import { runGeminiGenerateContent } from './geminiClient';
+import { logFunctionCall } from '../utils/logger.ts';
+import { runGeminiGenerateContent } from './geminiClient.ts';
 
 const VALID_LANGS: readonly SupportedLang[] = ['en', 'de', 'tr', 'ar', 'fr', 'es'];
 

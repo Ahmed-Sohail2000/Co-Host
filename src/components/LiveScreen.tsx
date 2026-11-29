@@ -1,24 +1,30 @@
 /**
- * Live Broadcast Studio Screen for Co-Host
+ * Live Broadcast Studio Screen for Co-Host Studio (`src/components/LiveScreen.tsx`)
  *
  * Feature Overview:
- * Implements the 3-column desktop broadcast control room + bottom Show Tray
- * modeled after vertical live-shopping studios:
- * - Desktop (>= 1100px):
- *   `[ Live Chat (320px) ] | [ Stage Preview 9:16 or 16:9 (1fr) ] | [ Co-Host Studio (360px) ]`
- *   anchored above the horizontal drag-to-reorder `ShowTray`.
- * - Mobile / Tablet (< 1100px):
- *   Stacks cleanly as `Stage Preview -> Co-Host -> Chat`, with `ShowTray`
- *   available as a tactile slide-up bottom sheet.
+ * Composes the non-scrolling 1080p studio layout (gracefully adaptive at 1280×800
+ * and stacked cleanly on mobile < 1100 px):
+ * - Top full-height 3-column workspace (`flex-1 min-h-0`):
+ *   - Left: `LiveChatColumn` (`280 px` at 1280 px, `320 px` at >= 1440 px)
+ *   - Center: `StagePreview` (`minmax(0, 1fr)`)
+ *   - Right: `CoHostColumn` (`330 px` at 1280 px, `360 px` at >= 1440 px)
+ * - Bottom: Docked `112 px` `ShowTray` always fully visible within `100vh - 56px`.
  *
- * Use Cases:
- * - Running Live Chat, Auto Mode, Web Scrape → SVG, and Voice Description
- *   Explanation seamlessly from one unified workspace.
+ * Live Show Use Cases:
+ * - Operating chat triage, F13 Photo Reveal stage controls, 4-tab Co-Host panel,
+ *   and the Show Tray simultaneously with zero page scrolling on 1080p monitors.
+ *
+ * Inputs / Outputs:
+ * - Receives live studio state and callbacks from `App.tsx` and routes them cleanly
+ *   to `LiveChatColumn`, `StagePreview`, `CoHostColumn`, and `ShowTray`.
+ *
+ * Partners Used:
+ * - Coordinates F13 Espresso, Gemini, Gradium, Tavily, ClickHouse, and Aikido.
  */
 
 import type { MutableRefObject } from 'react';
+import type { ProductZonePresetId } from '../config';
 import type {
-  AutoCohostLevel,
   CameraWatchResult,
   ChatDraftAnswer,
   ChatPlatform,
@@ -44,26 +50,26 @@ interface LiveScreenProps {
   activeLang: SupportedLang;
   activeSvg: string;
   overlayVisible: boolean;
+  isBroadcastLive: boolean;
   activeHighlight: string | null;
   activeCard: OverlayCardPayload | null;
   pinnedChat: OverlayPinnedChat | null;
   partLabels: SceneLabel[];
   theme: 'light' | 'dark';
   stageAspect: StageAspect;
-  serverBaseUrl: string;
-  localServerReachable: boolean;
-  obsConnected: boolean;
-  movePartsMode: boolean;
   animateBuildKey: number;
   overlayView: OverlayViewConfig;
+  photoBlendPct: number;
+  zonePreset: ProductZonePresetId;
   activePartnerTag: string | null;
+  drawingElapsedById: Record<string, number>;
   // Chat props
   chatMessages: LiveChatMessage[];
   selectedMessageId: string | null;
+  matchedChatId: string | null;
   isDemoRunning: boolean;
   isEvaluatingChat: boolean;
-  // Co-Host Composer, Voice, Scrape→SVG & Auto props
-  autoLevel: AutoCohostLevel;
+  // Co-Host props
   draft: ChatDraftAnswer | null;
   autoSendSecondsLeft: number | null;
   isScrapingTavily: boolean;
@@ -71,7 +77,10 @@ interface LiveScreenProps {
   scrapeStageLabel: string | null;
   isSpeaking: boolean;
   isTourRunning: boolean;
-  // Camera Co-Host props
+  isSayItListening: boolean;
+  sayItTranscript: string;
+  sayItSupported: boolean;
+  // Camera AI props
   cameraAiOn: boolean;
   cameraReconnecting: boolean;
   latestThumbUrl: string | null;
@@ -97,8 +106,10 @@ interface LiveScreenProps {
   onToggleDemoChat: () => void;
   onSendNextDemo: () => void;
   onToggleStageAspect: (next: StageAspect) => void;
-  onToggleMoveParts: () => void;
   onReplayAnimateBuild: () => void;
+  onChangePhotoBlend: (nextPct: number) => void;
+  onFlipPhotoBlend: () => void;
+  onSelectZonePreset: (preset: ProductZonePresetId) => void;
   onUpdateOverlayView: (patch: Partial<OverlayViewConfig>) => void;
   onResetOverlayView: () => void;
   onShowOverlay: () => void;
@@ -107,10 +118,9 @@ interface LiveScreenProps {
   onClearPinnedChat: () => void;
   onSceneGraphExtracted: (graph: SceneGraph | null) => void;
   onTapSvgLabel: (label: SceneLabel) => void;
-  onOpenSetup: () => void;
+  onCopyObsUrl: () => void;
   onOpenHotkeys: () => void;
   onCameraStateChange: (active: boolean, label: string) => void;
-  onChangeAutoLevel: (level: AutoCohostLevel) => void;
   onCancelAutoSend: () => void;
   onUpdateDraft: (next: ChatDraftAnswer) => void;
   onShowComposerOnStream: () => void;
@@ -120,33 +130,41 @@ interface LiveScreenProps {
   onScrapeTavily: () => void;
   onScrapeAndGenerateSvg: (query: string) => void;
   onToggleAudioTour: () => void;
+  onStartSayItSeeIt: () => void;
+  onStopSayItSeeIt: () => void;
   onToggleCameraAi: () => void;
   onAcceptSwitchProduct: (productId: string) => void;
   onDismissSwitchProduct: () => void;
   onPinProduct: (productId: string) => void;
+  onQuickDrawProduct: (product: Product) => void;
   onReorderProducts: (fromIndex: number, toIndex: number) => void;
   onOpenAddProduct: () => void;
 }
 
 /**
- * Render the Live broadcast screen with responsive 3-column layout and Show Tray.
+ * Render the Live broadcast screen with a locked non-scrolling 1080p viewport
+ * and docked 112 px Show Tray.
  *
- * @param props - Live state, camera refs, chat queue, composer state, and action callbacks.
- * @returns Live screen layout.
+ * @param props - Live studio state and handlers.
+ * @returns Live studio workspace container.
  */
 export function LiveScreen(props: LiveScreenProps) {
   const selectedMessage =
     props.chatMessages.find((m) => m.id === props.selectedMessageId) ?? null;
 
   return (
-    <div className="flex flex-col gap-3 min-[1100px]:h-[calc(100vh-24px)] min-[1100px]:min-h-[700px]">
+    <div
+      data-testid="live-screen-workspace"
+      className="flex flex-col gap-3 min-[1100px]:h-[calc(100vh-80px)] min-[1100px]:overflow-hidden"
+    >
       {/* Main 3-Column Broadcast Grid on Desktop; Stage -> Co-Host -> Chat on Mobile */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 min-[1100px]:grid-cols-[320px_minmax(0,1fr)_368px]">
-        {/* Column 1 on Desktop (Order 3 on Mobile): Live Chat */}
-        <div className="order-3 min-h-[460px] min-[1100px]:order-1 min-[1100px]:min-h-0">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 min-[1100px]:grid-cols-[276px_minmax(0,1fr)_332px] min-[1440px]:grid-cols-[320px_minmax(0,1fr)_360px]">
+        {/* Column 1: Live Chat */}
+        <div className="order-3 min-h-[440px] min-[1100px]:order-1 min-[1100px]:min-h-0">
           <LiveChatColumn
             messages={props.chatMessages}
             selectedMessageId={props.selectedMessageId}
+            matchedChatId={props.matchedChatId}
             isDemoRunning={props.isDemoRunning}
             isEvaluating={props.isEvaluatingChat}
             activeLang={props.activeLang}
@@ -160,30 +178,31 @@ export function LiveScreen(props: LiveScreenProps) {
           />
         </div>
 
-        {/* Column 2 on Desktop (Order 1 on Mobile): Stage Preview Hero */}
-        <div className="order-1 min-h-0 min-[1100px]:order-2">
+        {/* Column 2: Stage Preview Hero */}
+        <div className="order-1 min-h-[520px] min-[1100px]:order-2 min-[1100px]:min-h-0">
           <StagePreview
             product={props.activeProduct}
             svgMarkup={props.activeSvg}
             overlayVisible={props.overlayVisible}
+            isBroadcastLive={props.isBroadcastLive}
             activeHighlight={props.activeHighlight}
             activeCard={props.activeCard}
             pinnedChat={props.pinnedChat}
-            recentChat={props.chatMessages}
             theme={props.theme}
             aspect={props.stageAspect}
-            serverBaseUrl={props.serverBaseUrl}
-            localServerReachable={props.localServerReachable}
-            obsConnected={props.obsConnected}
             isSpeaking={props.isSpeaking}
-            movePartsMode={props.movePartsMode}
             animateBuildKey={props.animateBuildKey}
             overlayView={props.overlayView}
+            photoBlendPct={props.photoBlendPct}
+            zonePreset={props.zonePreset}
             activePartnerTag={props.activePartnerTag}
+            drawingElapsedSec={props.drawingElapsedById[props.activeProduct.id]}
             captureFrameRef={props.captureFrameRef}
             onToggleAspect={props.onToggleStageAspect}
-            onToggleMoveParts={props.onToggleMoveParts}
             onReplayAnimateBuild={props.onReplayAnimateBuild}
+            onChangePhotoBlend={props.onChangePhotoBlend}
+            onFlipPhotoBlend={props.onFlipPhotoBlend}
+            onSelectZonePreset={props.onSelectZonePreset}
             onUpdateOverlayView={props.onUpdateOverlayView}
             onResetOverlayView={props.onResetOverlayView}
             onShowOverlay={props.onShowOverlay}
@@ -192,20 +211,19 @@ export function LiveScreen(props: LiveScreenProps) {
             onClearPinnedChat={props.onClearPinnedChat}
             onSceneGraphExtracted={props.onSceneGraphExtracted}
             onTapSvgLabel={props.onTapSvgLabel}
-            onOpenSetup={props.onOpenSetup}
+            onCopyObsUrl={props.onCopyObsUrl}
             onCameraStateChange={props.onCameraStateChange}
           />
         </div>
 
-        {/* Column 3 on Desktop (Order 2 on Mobile): Co-Host Panel */}
-        <div className="order-2 min-h-0 min-[1100px]:order-3">
+        {/* Column 3: Co-Host 4-Tab Panel */}
+        <div className="order-2 min-h-[420px] min-[1100px]:order-3 min-[1100px]:min-h-0">
           <CoHostColumn
             activeProduct={props.activeProduct}
             products={props.products}
             partLabels={props.partLabels}
             activeHighlight={props.activeHighlight}
             activeLang={props.activeLang}
-            autoLevel={props.autoLevel}
             selectedMessage={selectedMessage}
             draft={props.draft}
             autoSendSecondsLeft={props.autoSendSecondsLeft}
@@ -214,6 +232,9 @@ export function LiveScreen(props: LiveScreenProps) {
             scrapeStageLabel={props.scrapeStageLabel}
             isSpeaking={props.isSpeaking}
             isTourRunning={props.isTourRunning}
+            isSayItListening={props.isSayItListening}
+            sayItTranscript={props.sayItTranscript}
+            sayItSupported={props.sayItSupported}
             cameraAiOn={props.cameraAiOn}
             cameraReconnecting={props.cameraReconnecting}
             latestThumbUrl={props.latestThumbUrl}
@@ -221,7 +242,6 @@ export function LiveScreen(props: LiveScreenProps) {
             suggestedSwitchProduct={props.suggestedSwitchProduct}
             autoPinSecondsLeft={props.autoPinSecondsLeft}
             onChangeLang={props.onChangeLang}
-            onChangeAutoLevel={props.onChangeAutoLevel}
             onCancelAutoSend={props.onCancelAutoSend}
             onUpdateDraft={props.onUpdateDraft}
             onShowComposerOnStream={props.onShowComposerOnStream}
@@ -232,6 +252,8 @@ export function LiveScreen(props: LiveScreenProps) {
             onScrapeTavily={props.onScrapeTavily}
             onScrapeAndGenerateSvg={props.onScrapeAndGenerateSvg}
             onToggleAudioTour={props.onToggleAudioTour}
+            onStartSayItSeeIt={props.onStartSayItSeeIt}
+            onStopSayItSeeIt={props.onStopSayItSeeIt}
             onToggleCameraAi={props.onToggleCameraAi}
             onAcceptSwitchProduct={props.onAcceptSwitchProduct}
             onDismissSwitchProduct={props.onDismissSwitchProduct}
@@ -239,13 +261,15 @@ export function LiveScreen(props: LiveScreenProps) {
         </div>
       </div>
 
-      {/* Bottom Show Tray (Horizontal Strip on Desktop, Slide-Up Sheet on Mobile) */}
+      {/* Docked 112px Show Tray */}
       <ShowTray
         products={props.products}
         activeProductId={props.activeProduct.id}
         activeLang={props.activeLang}
         questionCountsByProduct={props.questionCountsByProduct}
+        drawingElapsedById={props.drawingElapsedById}
         onPinProduct={props.onPinProduct}
+        onQuickDrawProduct={props.onQuickDrawProduct}
         onReorderProducts={props.onReorderProducts}
         onOpenAddProduct={props.onOpenAddProduct}
         onOpenHotkeys={props.onOpenHotkeys}

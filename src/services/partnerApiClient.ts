@@ -403,11 +403,12 @@ export async function recordEventWithFallback(
     // Ignore and still try local server.
   }
 
-  // Also mirror to local server (non-blocking if ClickHouse Cloud already succeeded).
-  const localOk = await postAnalyticsEvent(localServerBaseUrl, payload);
-  if (serverDest === 'clickhouse') {
-    return 'clickhouse';
+  if (serverDest) {
+    return serverDest;
   }
+
+  // Fallback to local server only if our Express backend failed to accept the event.
+  const localOk = await postAnalyticsEvent(localServerBaseUrl, payload);
   if (localOk) {
     return 'local-server';
   }

@@ -196,8 +196,8 @@ test('AutoCohostStreakTracker switches only after 2 consecutive readings > 0.75 
   }) as Record<string, unknown>;
 
   assert.equal(stripped.apiKey, '[redacted]');
-  assert.ok(String((stripped.inlineData as { data: string }).data).includes('[inlineData stripped]'));
-  assert.ok(String(stripped.frameDataUrl).includes('[dataURL stripped]'));
+  assert.ok(String(stripped.inlineData).includes('[image/jpeg'));
+  assert.ok(String(stripped.frameDataUrl).includes('[image/jpeg'));
 });
 
 test('cleanAnalyticsEvent whitelists ClickHouse schema fields and gradiumTTS uses explicit fallback until docs are wired', async () => {
@@ -567,6 +567,14 @@ test('f13EspressoService validates 55-language codes, multimodal images, and pho
   assert.ok(validateF13ReferenceImage(validPng)?.startsWith('data:image/png;base64,'));
   assert.throws(() => validateF13ReferenceImage('data:image/gif;base64,R0lGODlh'));
 
+  const enBody = buildF13RequestBody({
+    request: 'Cutaway diagram of an espresso machine',
+    language: 'en',
+  });
+  assert.equal(enBody.labels, true);
+  assert.equal(enBody.photo, true);
+  assert.equal(enBody.language, undefined);
+
   const imgBody = buildF13RequestBody({
     request: 'Labelled vector diagram of this backpack',
     labels: true,
@@ -575,6 +583,7 @@ test('f13EspressoService validates 55-language codes, multimodal images, and pho
   });
   assert.equal(Array.isArray(imgBody.messages[0].content), true);
   assert.equal(imgBody.language, 'ja');
+  assert.equal(imgBody.photo, true);
 });
 
 test('normalizeCuratedF13Prompt, svgPartInteraction drag math, and cleanInventoryProduct preserve invariants', async () => {
@@ -630,6 +639,38 @@ test('normalizeCuratedF13Prompt, svgPartInteraction drag math, and cleanInventor
   assert.equal(inv.stock_qty, 8);
   assert.equal(inv.languages, 'en, de, ja');
 });
+
+test('photoReveal wipe math, snap presets, webcam error classifier, and logger viewer masking work cleanly', async () => {
+  const {
+    flipPhotoBlend,
+    stepPhotoBlend,
+    getProductZonePresetBox,
+    presetIdFromShiftDigit,
+  } = await import('../services/photoReveal');
+  const { classifyWebcamError } = await import('../services/webcamManager');
+  const { maskViewerName } = await import('../logger');
+
+  assert.equal(flipPhotoBlend(0), 100);
+  assert.equal(flipPhotoBlend(60), 0);
+  assert.equal(stepPhotoBlend(0, 1), 10);
+  assert.equal(stepPhotoBlend(5, -1), 0);
+  assert.equal(stepPhotoBlend(95, 1), 100);
+
+  assert.equal(presetIdFromShiftDigit('1'), 'right');
+  assert.equal(presetIdFromShiftDigit('4'), 'full');
+  assert.equal(presetIdFromShiftDigit('9'), null);
+
+  const right916 = getProductZonePresetBox('right', 'vertical');
+  assert.ok(right916.widthPct <= 65 && right916.topPct >= 30);
+
+  const deniedErr = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
+  assert.equal(classifyWebcamError(deniedErr).code, 'denied');
+  const busyErr = Object.assign(new Error('Device in use'), { name: 'NotReadableError' });
+  assert.equal(classifyWebcamError(busyErr).code, 'in_use');
+
+  assert.equal(maskViewerName('mila_k'), 'm***k');
+});
+
 
 
 

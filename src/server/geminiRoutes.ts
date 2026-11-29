@@ -27,14 +27,14 @@
 
 import { ThinkingLevel, Type } from '@google/genai';
 import express, { type Request, type Response, type Router } from 'express';
-import { APP_CONFIG } from '../config/appConfig';
-import { cleanText, quickGuard } from '../services/chatSecurity';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { cleanText, quickGuard } from '../services/chatSecurity.ts';
 import {
   validateAnswerAgainstScene,
   validateAudioDescriptionTour,
   validateRecognitionResult,
   validateWebAnswerSource,
-} from '../services/responseValidators';
+} from '../services/responseValidators.ts';
 import type {
   AnswerResult,
   AudioDescriptionTour,
@@ -46,16 +46,16 @@ import type {
   TavilySearchResult,
   WebAnswerResult,
 } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
-import { curateF13PromptWithGemini } from './f13PromptCurator';
-import { runF13ToolAgent } from './f13ToolAgent';
-import { watchCameraFrameWithGemini } from './cameraWatchAgent';
-import { evaluateChatMessageWithGemini } from './chatEvaluateAgent';
-import { runGeminiGenerateContent } from './geminiClient';
+import { logFunctionCall } from '../utils/logger.ts';
+import { curateF13PromptWithGemini } from './f13PromptCurator.ts';
+import { runF13ToolAgent } from './f13ToolAgent.ts';
+import { watchCameraFrameWithGemini } from './cameraWatchAgent.ts';
+import { evaluateChatMessageWithGemini } from './chatEvaluateAgent.ts';
+import { runGeminiGenerateContent } from './geminiClient.ts';
 import {
   explainSvgLabelWithContext,
   extractProductFromVideoAndTranscript,
-} from './videoProductAgent';
+} from './videoProductAgent.ts';
 
 const VALID_INTENTS: readonly ChatIntent[] = ['question', 'buy', 'chatter', 'attack'];
 

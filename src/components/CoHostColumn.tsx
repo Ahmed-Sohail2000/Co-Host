@@ -1,29 +1,32 @@
 /**
- * Co-Host Control Column (360px Right Rail on Desktop, Stacked on Mobile)
+ * Co-Host Control Panel for Co-Host Studio (`src/components/CoHostColumn.tsx`)
  *
  * Feature Overview:
- * Organizes the host's live AI co-pilot controls into a calm, uncluttered,
- * Stitch broadcast-control-room flow covering the 4 core workflows:
- * 1. **Auto Co-Host Mode** (`Off` | `Assist` | `Auto`) with a visual circular
- *    SVG 3-second cancel countdown ring.
- * 2. **Answer Composer** with `Gemini · XX%` confidence chip, Indigo
- *    `seller info` vs Amber `verified · source` attribution, editable draft,
- *    target SVG part selector, and electric-teal `Show on stream ⏎` button.
- * 3. **Part Chips** for instant one-tap F13 part spotlight + Gradium voice.
- * 4. **Interactive Studio Tools (`Voice` | `Scrape → SVG` | `Camera AI`)**:
- *    - **Voice**: Language picker (`EN`/`DE`/`FR`/`ES`/`TR`/`AR`), custom voice
- *      description input box to speak/explain any part live via Gradium TTS,
- *      live animated audio waveform + `"voice by Gradium"` tag, and 30-second
- *      Accessibility Audio Tour for blind & low-vision viewers.
- *    - **Scrape → SVG**: 1-click Tavily Web Scrape → Gemini Prompt Curator →
- *      F13 SVG vector overlay generator directly from the Live console.
- *    - **Camera AI**: 1 FPS Gemini Vision product & part tracker with privacy note.
+ * Right studio column (360 px on 1080p, 330 px on 1280px) organized into
+ * 4 crisp, non-scrolling tabs so every primary action (`Show on stream`,
+ * `Speak live`, `30 s tour`, `Say it, see it`) stays fully visible above the fold:
+ * 1. **Answer**: Grounded Gemini Answer Composer with confidence chip, seller vs
+ *    Tavily-verified source tag, part spotlight selector, `Show on stream ⏎`
+ *    primary teal button, plus quick Tavily web spec check & redraw.
+ * 2. **Parts**: Clean 2-column grid of product part chips bound to hotkeys `1–9`.
+ * 3. **Voice**: 6 languages (`EN DE TR AR FR ES`), text box, `Speak live` primary
+ *    button, `30 s tour` secondary button, Gradium audio waveform, and Hold-`V`
+ *    **"Say it, see it"** push-to-talk voice-to-F13 drawing control.
+ * 4. **Camera AI**: 768 px frame preview, detected product + confidence bar,
+ *    auto-switch suggestion banner, and 1 FPS Gemini Vision toggle.
  *
- * Use Cases:
- * - Reviewing or auto-sending grounded answers with zero hallucinated prices.
- * - Typing custom product/part voice descriptions in 6 languages for Gradium TTS.
- * - Scraping live web specs via Tavily and generating a fresh labelled F13 SVG
- *   without leaving the Live broadcast screen.
+ * Live Show Use Cases:
+ * - Reviewing or auto-airing viewer answers with one tap or `Enter`.
+ * - Triggering any product part spotlight (`1–9`) or speaking in 6 languages.
+ * - Holding `V` to say a product spec aloud and draw a fresh F13 overlay live.
+ *
+ * Inputs / Outputs:
+ * - Receives active product, part labels, selected chat draft, voice/tour/say-it
+ *   state, Camera AI state, and action callbacks.
+ *
+ * Partners Used:
+ * - Gemini (Answer Composer, Prompt Curator, Camera AI), Gradium (Voice + 30s tour),
+ *   Tavily (Web spec verification), F13 Espresso (Say it, see it + Scrape→SVG).
  */
 
 import {
@@ -46,9 +49,9 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { APP_CONFIG } from '../config/appConfig';
+import { APP_CONFIG } from '../config';
+import { logFunctionCall } from '../logger';
 import type {
-  AutoCohostLevel,
   CameraWatchResult,
   ChatDraftAnswer,
   LiveChatMessage,
@@ -56,9 +59,8 @@ import type {
   SceneLabel,
   SupportedLang,
 } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
 
-export type StudioToolTab = 'voice' | 'scrape' | 'camera';
+export type CoHostPanelTab = 'answer' | 'parts' | 'voice' | 'camera';
 
 interface CoHostColumnProps {
   activeProduct: Product;
@@ -66,7 +68,6 @@ interface CoHostColumnProps {
   partLabels: SceneLabel[];
   activeHighlight: string | null;
   activeLang: SupportedLang;
-  autoLevel: AutoCohostLevel;
   selectedMessage: LiveChatMessage | null;
   draft: ChatDraftAnswer | null;
   autoSendSecondsLeft: number | null;
@@ -75,6 +76,9 @@ interface CoHostColumnProps {
   scrapeStageLabel: string | null;
   isSpeaking: boolean;
   isTourRunning: boolean;
+  isSayItListening: boolean;
+  sayItTranscript: string;
+  sayItSupported: boolean;
   cameraAiOn: boolean;
   cameraReconnecting: boolean;
   latestThumbUrl: string | null;
@@ -82,7 +86,6 @@ interface CoHostColumnProps {
   suggestedSwitchProduct: Product | null;
   autoPinSecondsLeft: number | null;
   onChangeLang: (lang: SupportedLang) => void;
-  onChangeAutoLevel: (level: AutoCohostLevel) => void;
   onCancelAutoSend: () => void;
   onUpdateDraft: (next: ChatDraftAnswer) => void;
   onShowComposerOnStream: () => void;
@@ -93,16 +96,18 @@ interface CoHostColumnProps {
   onScrapeTavily: () => void;
   onScrapeAndGenerateSvg: (query: string) => void;
   onToggleAudioTour: () => void;
+  onStartSayItSeeIt: () => void;
+  onStopSayItSeeIt: () => void;
   onToggleCameraAi: () => void;
   onAcceptSwitchProduct: (productId: string) => void;
   onDismissSwitchProduct: () => void;
 }
 
 /**
- * Render the 360px right Co-Host Broadcast Studio Column.
+ * Render the 4-tab Co-Host Studio right control column.
  *
- * @param props - Composer draft, part labels, Auto Co-Host level, Voice/Scrape/Camera tools.
- * @returns Styled Stitch Co-Host control rail.
+ * @param props - Composer draft, part chips, Gradium voice/tour/say-it controls, and Camera AI state.
+ * @returns Right column `<aside>` panel.
  */
 export function CoHostColumn({
   activeProduct,
@@ -110,7 +115,6 @@ export function CoHostColumn({
   partLabels,
   activeHighlight,
   activeLang,
-  autoLevel,
   selectedMessage,
   draft,
   autoSendSecondsLeft,
@@ -119,6 +123,9 @@ export function CoHostColumn({
   scrapeStageLabel,
   isSpeaking,
   isTourRunning,
+  isSayItListening,
+  sayItTranscript,
+  sayItSupported,
   cameraAiOn,
   cameraReconnecting,
   latestThumbUrl,
@@ -126,7 +133,6 @@ export function CoHostColumn({
   suggestedSwitchProduct,
   autoPinSecondsLeft,
   onChangeLang,
-  onChangeAutoLevel,
   onCancelAutoSend,
   onUpdateDraft,
   onShowComposerOnStream,
@@ -137,18 +143,23 @@ export function CoHostColumn({
   onScrapeTavily,
   onScrapeAndGenerateSvg,
   onToggleAudioTour,
+  onStartSayItSeeIt,
+  onStopSayItSeeIt,
   onToggleCameraAi,
   onAcceptSwitchProduct,
   onDismissSwitchProduct,
 }: CoHostColumnProps) {
+  const [activeTab, setActiveTab] = useState<CoHostPanelTab>('answer');
   const [isEditing, setIsEditing] = useState(false);
-  const [toolTab, setToolTab] = useState<StudioToolTab>('voice');
   const [voiceInput, setVoiceInput] = useState('');
   const [scrapeQuery, setScrapeQuery] = useState(activeProduct.name);
 
   useEffect(() => {
     setIsEditing(false);
-  }, [selectedMessage?.id]);
+    if (selectedMessage && draft) {
+      setActiveTab('answer');
+    }
+  }, [selectedMessage?.id, draft]);
 
   useEffect(() => {
     setScrapeQuery(activeProduct.name);
@@ -159,7 +170,7 @@ export function CoHostColumn({
     : null;
 
   const countdownTotal = APP_CONFIG.stage.autoSendCountdownSec || 3;
-  const ringRadius = 11;
+  const ringRadius = 10;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringProgress =
     autoSendSecondsLeft !== null
@@ -181,350 +192,381 @@ export function CoHostColumn({
     onScrapeAndGenerateSvg(q);
   };
 
+  const tabs: Array<{ id: CoHostPanelTab; label: string; count?: number }> = [
+    { id: 'answer', label: 'Answer' },
+    { id: 'parts', label: 'Parts', count: partLabels.length },
+    { id: 'voice', label: 'Voice' },
+    { id: 'camera', label: 'Camera AI' },
+  ];
+
   return (
     <aside
-      aria-label="Co-Host answer composer and studio tools"
+      aria-label="Co-Host control panel"
       data-testid="cohost-column"
-      className="flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto pr-0.5"
+      className="cohost-panel flex h-full min-h-0 flex-col overflow-hidden"
     >
-      {/* 1. Auto Mode Bar with Circular 3-Second Cancel Countdown Ring */}
-      <section className="cohost-glass p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-display text-xs font-bold text-slate-900 dark:text-[#F4F6FA]">
-            Auto Co-Host
-          </span>
-          <div
-            role="group"
-            aria-label="Auto co-host level"
-            className="flex items-center rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 text-[11px] dark:border-white/10 dark:bg-[#0B0D12]"
-          >
-            {(['off', 'assist', 'auto'] as const).map((lvl) => (
+      {/* Top 4-Tab Bar */}
+      <div className="shrink-0 border-b border-[#E4E7EC] p-2.5 dark:border-[#232836]">
+        <div
+          role="tablist"
+          aria-label="Co-Host panels"
+          className="grid grid-cols-4 gap-1 rounded-[10px] border border-[#E4E7EC] bg-[#F6F7F9] p-0.5 text-[12px] dark:border-[#232836] dark:bg-[#0B0D12]"
+        >
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
               <button
-                key={lvl}
+                key={tab.id}
                 type="button"
-                data-testid={`auto-level-${lvl}`}
-                aria-pressed={autoLevel === lvl}
-                onClick={() => {
-                  logFunctionCall('CoHostColumn.setAutoLevel', { level: lvl });
-                  onChangeAutoLevel(lvl);
-                }}
-                className={`min-h-[26px] rounded-lg px-2.5 font-semibold capitalize transition-colors cursor-pointer ${
-                  autoLevel === lvl
-                    ? 'bg-teal-600 text-white shadow-xs dark:bg-[#19E3C4] dark:text-[#0B0D12]'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-[#9AA3B2] dark:hover:text-white'
+                role="tab"
+                data-testid={`cohost-tab-${tab.id}`}
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex h-8 items-center justify-center gap-1 rounded-[8px] px-1.5 font-medium whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[#14B8A6] font-semibold text-[#0B0D12]'
+                    : 'text-[#5B6474] hover:text-[#0F1218] dark:text-[#8A91A3] dark:hover:text-[#E8EAF0]'
                 }`}
               >
-                {lvl}
+                <span>{tab.label}</span>
+                {typeof tab.count === 'number' && tab.count > 0 && (
+                  <span
+                    className={`font-mono-tabular text-[10px] ${
+                      active ? 'text-[#0B0D12]/80' : 'text-[#5B6474] dark:text-[#8A91A3]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
 
-        <p className="mt-1 text-[11px] text-slate-500 dark:text-[#9AA3B2]">
-          {autoLevel === 'off' && 'Manual: nothing airs until you click Show.'}
-          {autoLevel === 'assist' && 'Assist: Gemini drafts; press Show or Enter to air.'}
-          {autoLevel === 'auto' && 'Auto: safe answers ≥ 80% air after a 3s cancel ring.'}
-        </p>
-
+        {/* Auto-Send Countdown Strip (shown only during active Auto countdown) */}
         {autoSendSecondsLeft !== null && (
           <div
             data-testid="auto-send-countdown"
-            className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-teal-400/50 bg-teal-50 px-3 py-1.5 text-xs dark:border-[#19E3C4]/40 dark:bg-[#19E3C4]/12"
+            className="mt-2 flex items-center justify-between gap-2 rounded-[10px] border border-[#14B8A6]/40 bg-[#14B8A6]/12 px-2.5 py-1.5 text-[12px]"
           >
             <div className="flex items-center gap-2">
-              <svg
-                viewBox="0 0 28 28"
-                className="h-7 w-7 -rotate-90 shrink-0"
-                aria-hidden="true"
-              >
+              <svg viewBox="0 0 26 26" className="h-6 w-6 -rotate-90 shrink-0" aria-hidden="true">
                 <circle
-                  cx="14"
-                  cy="14"
+                  cx="13"
+                  cy="13"
                   r={ringRadius}
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="3"
-                  className="text-slate-300 dark:text-white/15"
+                  strokeWidth="2.5"
+                  className="text-[#8A91A3]/25"
                 />
                 <circle
-                  cx="14"
-                  cy="14"
+                  cx="13"
+                  cy="13"
                   r={ringRadius}
                   fill="none"
-                  stroke="#19E3C4"
-                  strokeWidth="3"
+                  stroke="#14B8A6"
+                  strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringCircumference * (1 - ringProgress)}
                   style={{ transition: 'stroke-dashoffset 0.9s linear' }}
                 />
               </svg>
-              <span className="font-semibold text-teal-800 dark:text-[#19E3C4]">
+              <span className="font-semibold text-[#14B8A6]">
                 Airing in <span className="font-mono-tabular">{autoSendSecondsLeft}s</span>…
               </span>
             </div>
             <button
               type="button"
               onClick={onCancelAutoSend}
-              className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-[#0B0D12] dark:text-[#F4F6FA] dark:hover:bg-white/15 cursor-pointer"
+              className="rounded-[8px] border border-[#E4E7EC] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0F1218] dark:border-[#232836] dark:bg-[#12151C] dark:text-[#E8EAF0] cursor-pointer"
             >
               Cancel
             </button>
           </div>
         )}
-      </section>
+      </div>
 
-      {/* 2. Answer Composer */}
-      <section aria-label="Answer composer" className="cohost-glass p-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-xs font-bold text-slate-900 dark:text-[#F4F6FA]">
-            Answer Composer
-          </h2>
-          {draft && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#5B6CFF] dark:bg-[#5B6CFF]/15 dark:text-[#96A2FF]">
-              Gemini · {Math.round(draft.confidence * 100)}%
-            </span>
-          )}
-        </div>
-
-        {!selectedMessage || !draft ? (
-          <div className="mt-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/80 px-3 py-3 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-[#0B0D12]/50 dark:text-[#9AA3B2]">
-            <Sparkles className="mx-auto h-4 w-4 text-teal-600/70 dark:text-[#19E3C4]/70" aria-hidden="true" />
-            <p className="mt-1">
-              Click any viewer message or ask a question in Chat to draft an answer.
-            </p>
-          </div>
-        ) : (
-          <div className="mt-2 space-y-2" data-testid="composer-active">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-white/8 dark:bg-[#0B0D12]/70">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-teal-700 dark:text-[#19E3C4]">
-                  @{selectedMessage.user}
-                </span>
-                {draft.sourceKind === 'verified' && draft.sourceDomain ? (
-                  draft.sourceUrl ? (
-                    <a
-                      href={draft.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline dark:text-[#FFB020]"
-                    >
-                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                      <span>verified · {draft.sourceDomain}</span>
-                      <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <span className="font-semibold text-amber-700 dark:text-[#FFB020]">
-                      verified · {draft.sourceDomain}
-                    </span>
-                  )
-                ) : (
-                  <span className="font-semibold text-[#5B6CFF] dark:text-[#96A2FF]">
-                    {draft.needsSeller ? 'needs seller' : 'seller info'}
+      {/* Tab Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+        {/* TAB 1: ANSWER COMPOSER */}
+        {activeTab === 'answer' && (
+          <div data-testid="cohost-panel-answer" className="flex h-full flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-[14px] font-bold text-[#0F1218] dark:text-[#E8EAF0]">
+                  Answer Composer
+                </h2>
+                {draft && (
+                  <span className="rounded-full border border-[#14B8A6]/35 bg-[#14B8A6]/12 px-2 py-0.5 font-mono-tabular text-[11px] font-medium text-[#14B8A6]">
+                    Gemini · {Math.round(draft.confidence * 100)}%
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 line-clamp-2 text-xs text-slate-800 dark:text-[#F4F6FA]">
-                {selectedMessage.text}
-              </p>
+
+              {!selectedMessage || !draft ? (
+                <div className="rounded-[12px] border border-dashed border-[#E4E7EC] bg-[#F6F7F9]/70 px-4 py-6 text-center dark:border-[#232836] dark:bg-[#0B0D12]/50">
+                  <Sparkles className="mx-auto h-5 w-5 text-[#14B8A6]" strokeWidth={1.75} aria-hidden="true" />
+                  <p className="mt-2 text-[13px] font-medium text-[#0F1218] dark:text-[#E8EAF0]">
+                    Select a viewer question
+                  </p>
+                  <p className="mt-1 text-[12px] text-[#5B6474] dark:text-[#8A91A3]">
+                    Gemini drafts a short answer grounded to {activeProduct.name} facts and highlights the matching F13 part.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3" data-testid="composer-active">
+                  <div className="rounded-[12px] border border-[#E4E7EC] bg-[#F6F7F9] px-3 py-2 dark:border-[#232836] dark:bg-[#0B0D12]/70">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-[#14B8A6]">@{selectedMessage.user}</span>
+                      {draft.sourceKind === 'verified' && draft.sourceDomain ? (
+                        draft.sourceUrl ? (
+                          <a
+                            href={draft.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-mono-tabular font-medium text-[#F5B544] hover:underline"
+                          >
+                            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                            <span>verified · {draft.sourceDomain}</span>
+                            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span className="font-mono-tabular font-medium text-[#F5B544]">
+                            verified · {draft.sourceDomain}
+                          </span>
+                        )
+                      ) : (
+                        <span className="font-mono-tabular text-[#5B6474] dark:text-[#8A91A3]">
+                          {draft.needsSeller ? 'needs seller' : 'seller facts'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[13px] leading-snug text-[#0F1218] dark:text-[#E8EAF0]">
+                      {selectedMessage.text}
+                    </p>
+                  </div>
+
+                  {isEditing ? (
+                    <textarea
+                      aria-label="Edit draft answer"
+                      value={draft.answer}
+                      onChange={(e) => onUpdateDraft({ ...draft, answer: e.target.value.slice(0, 140) })}
+                      rows={3}
+                      maxLength={140}
+                      className="w-full rounded-[10px] border border-[#14B8A6] bg-white px-3 py-2 text-[13px] text-[#0F1218] focus:outline-none dark:bg-[#0B0D12] dark:text-[#E8EAF0]"
+                    />
+                  ) : (
+                    <p
+                      data-testid="composer-draft-text"
+                      className="rounded-[12px] border border-[#E4E7EC] bg-white px-3 py-2.5 text-[13px] leading-relaxed text-[#0F1218] dark:border-[#232836] dark:bg-[#181C25] dark:text-[#E8EAF0]"
+                    >
+                      {draft.answer || 'No draft text yet — click Edit to write an answer.'}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="composer-part-select"
+                      className="shrink-0 text-[12px] text-[#5B6474] dark:text-[#8A91A3]"
+                    >
+                      Spotlight
+                    </label>
+                    <select
+                      id="composer-part-select"
+                      value={draft.labelText ?? ''}
+                      onChange={(e) =>
+                        onUpdateDraft({
+                          ...draft,
+                          labelText: e.target.value || null,
+                        })
+                      }
+                      className="h-9 min-w-0 flex-1 rounded-[10px] border border-[#E4E7EC] bg-white px-2.5 text-[12px] text-[#0F1218] dark:border-[#232836] dark:bg-[#0B0D12] dark:text-[#E8EAF0]"
+                    >
+                      <option value="">None (card only)</option>
+                      {partLabels.map((lbl) => (
+                        <option key={lbl.id} value={lbl.text}>
+                          {lbl.text}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Single Primary Teal CTA + Secondary Icon Controls */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="composer-show-btn"
+                      onClick={onShowComposerOnStream}
+                      className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#14B8A6] px-3 text-[13px] font-semibold text-[#0B0D12] whitespace-nowrap hover:bg-[#0D9488] cursor-pointer"
+                    >
+                      <Send className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Show on stream</span>
+                      <span className="rounded bg-[#0B0D12]/15 px-1.5 py-0.5 font-mono-tabular text-[10px]">
+                        ⏎
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Edit draft answer"
+                      title="Edit answer"
+                      onClick={() => setIsEditing((v) => !v)}
+                      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border cursor-pointer ${
+                        isEditing
+                          ? 'border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]'
+                          : 'border-[#E4E7EC] bg-white text-[#5B6474] hover:border-[#14B8A6] hover:text-[#0F1218] dark:border-[#232836] dark:bg-[#181C25] dark:text-[#8A91A3] dark:hover:text-[#E8EAF0]'
+                      }`}
+                    >
+                      <Edit3 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Speak answer with Gradium voice"
+                      title="Speak answer"
+                      disabled={isSpeaking || !draft.answer.trim()}
+                      onClick={onSpeakComposer}
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#E4E7EC] bg-white text-[#14B8A6] hover:border-[#14B8A6] disabled:opacity-40 dark:border-[#232836] dark:bg-[#181C25] cursor-pointer"
+                    >
+                      <Volume2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Skip selected question"
+                      title="Skip"
+                      onClick={onSkipComposer}
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#E4E7EC] bg-white text-[#5B6474] hover:border-[#14B8A6] hover:text-[#0F1218] dark:border-[#232836] dark:bg-[#181C25] dark:text-[#8A91A3] dark:hover:text-[#E8EAF0] cursor-pointer"
+                    >
+                      <SkipForward className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {isEditing ? (
-              <textarea
-                aria-label="Edit draft answer"
-                value={draft.answer}
-                onChange={(e) => onUpdateDraft({ ...draft, answer: e.target.value.slice(0, 140) })}
-                rows={2}
-                maxLength={140}
-                className="w-full rounded-xl border border-teal-500 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#19E3C4]/60 dark:bg-[#0B0D12] dark:text-white"
-              />
+            {/* Compact Tavily Web Verify + Scrape→F13 Redraw Box */}
+            <div className="space-y-2 border-t border-[#E4E7EC] pt-3 dark:border-[#232836]">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-[#5B6474] dark:text-[#8A91A3]">
+                  Live web specs &amp; F13 redraw
+                </span>
+                <span className="font-mono-tabular text-[#5B6474] dark:text-[#8A91A3]">
+                  Tavily + F13
+                </span>
+              </div>
+              <form onSubmit={handleScrapeDrawSubmit} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  data-testid="scrape-svg-query-input"
+                  aria-label="Product name to verify specs or redraw F13 SVG"
+                  value={scrapeQuery}
+                  onChange={(e) => setScrapeQuery(e.target.value)}
+                  placeholder="Product name or model…"
+                  className="h-9 min-w-0 flex-1 rounded-[10px] border border-[#E4E7EC] bg-[#F6F7F9] px-2.5 text-[12px] text-[#0F1218] dark:border-[#232836] dark:bg-[#0B0D12] dark:text-[#E8EAF0]"
+                />
+                <button
+                  type="button"
+                  data-testid="cohost-tavily-btn"
+                  title="Verify specs on the web via Tavily"
+                  disabled={isScrapingTavily || isGeneratingSvgFromScrape}
+                  onClick={onScrapeTavily}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-[#E4E7EC] bg-white px-2.5 text-[12px] font-medium text-[#0F1218] hover:border-[#14B8A6] disabled:opacity-45 dark:border-[#232836] dark:bg-[#181C25] dark:text-[#E8EAF0] cursor-pointer"
+                >
+                  {isScrapingTavily ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#14B8A6]" aria-hidden="true" />
+                  ) : (
+                    <Globe className="h-3.5 w-3.5 text-[#14B8A6]" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  <span>Specs</span>
+                </button>
+                <button
+                  type="submit"
+                  data-testid="scrape-and-draw-svg-btn"
+                  title="Scrape specs and redraw F13 SVG + Photo"
+                  disabled={isGeneratingSvgFromScrape || isScrapingTavily}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-[#14B8A6]/50 bg-[#14B8A6]/12 px-2.5 text-[12px] font-semibold text-[#14B8A6] hover:bg-[#14B8A6]/20 disabled:opacity-45 cursor-pointer"
+                >
+                  {isGeneratingSvgFromScrape ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Wand2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  <span>{isGeneratingSvgFromScrape ? scrapeStageLabel || 'Drawing…' : 'Redraw'}</span>
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: PARTS GRID (2-COLUMN, 1–9 HOTKEYS) */}
+        {activeTab === 'parts' && (
+          <div data-testid="cohost-panel-parts" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="truncate font-display text-[14px] font-bold text-[#0F1218] dark:text-[#E8EAF0]">
+                {activeProduct.name}
+              </h2>
+              <span className="shrink-0 font-mono-tabular text-[11px] text-[#5B6474] dark:text-[#8A91A3]">
+                Keys 1–9
+              </span>
+            </div>
+
+            {partLabels.length === 0 ? (
+              <div className="rounded-[12px] border border-dashed border-[#E4E7EC] p-5 text-center text-[12px] text-[#5B6474] dark:border-[#232836] dark:text-[#8A91A3]">
+                No labelled parts on this drawing yet. Generate an F13 diagram in Products or click Redraw in Answer.
+              </div>
             ) : (
-              <p
-                data-testid="composer-draft-text"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs leading-snug text-slate-900 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#F4F6FA]"
-              >
-                {draft.answer || 'No draft text yet — click Edit to write an answer.'}
-              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {partLabels.map((lbl, idx) => {
+                  const isActive = activeHighlight?.toLowerCase() === lbl.text.toLowerCase();
+                  return (
+                    <button
+                      key={lbl.id}
+                      type="button"
+                      data-testid={`highlight-part-${lbl.id}`}
+                      aria-pressed={isActive}
+                      title={`Point to ${lbl.text}${idx < 9 ? ` (Key ${idx + 1})` : ''}`}
+                      onClick={() => onHighlightPartChip(lbl)}
+                      className={`flex min-h-[42px] items-center justify-between gap-2 rounded-[10px] border px-2.5 py-2 text-left text-[12px] font-medium cursor-pointer ${
+                        isActive
+                          ? 'border-[#14B8A6] bg-[#14B8A6]/15 font-semibold text-[#0F1218] cohost-active-glow dark:text-[#E8EAF0]'
+                          : 'border-[#E4E7EC] bg-[#F6F7F9]/70 text-[#0F1218] hover:border-[#14B8A6]/60 dark:border-[#232836] dark:bg-[#181C25] dark:text-[#E8EAF0]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Crosshair
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            isActive ? 'text-[#14B8A6]' : 'text-[#5B6474] dark:text-[#8A91A3]'
+                          }`}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{lbl.text}</span>
+                      </span>
+                      {idx < 9 && <span className="cohost-kbd shrink-0">{idx + 1}</span>}
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
-            <div className="flex items-center gap-2">
-              <label htmlFor="composer-part-select" className="text-[11px] text-slate-500 dark:text-[#9AA3B2]">
-                Spotlight
-              </label>
-              <select
-                id="composer-part-select"
-                value={draft.labelText ?? ''}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    ...draft,
-                    labelText: e.target.value || null,
-                  })
-                }
-                className="min-h-[30px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 dark:border-white/10 dark:bg-[#0B0D12] dark:text-[#F4F6FA]"
-              >
-                <option value="">None (card only)</option>
-                {partLabels.map((lbl) => (
-                  <option key={lbl.id} value={lbl.text}>
-                    {lbl.text}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="composer-show-btn"
-                onClick={onShowComposerOnStream}
-                className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3 text-xs font-extrabold text-white whitespace-nowrap hover:bg-teal-700 dark:bg-[#19E3C4] dark:text-[#0B0D12] dark:hover:opacity-90 cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Show on stream</span>
-                <span className="font-mono-tabular text-[10px] opacity-80">⏎</span>
-              </button>
-
-              <button
-                type="button"
-                aria-label="Edit draft answer"
-                onClick={() => setIsEditing((v) => !v)}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-2 text-xs font-medium cursor-pointer ${
-                  isEditing
-                    ? 'border-teal-600 bg-teal-50 text-teal-800 dark:border-[#19E3C4] dark:bg-[#19E3C4]/15 dark:text-[#19E3C4]'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:bg-white/10'
-                }`}
-              >
-                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                aria-label="Speak answer with Gradium voice"
-                disabled={isSpeaking || !draft.answer.trim()}
-                onClick={onSpeakComposer}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:bg-white/10 cursor-pointer"
-              >
-                <Volume2 className="h-3.5 w-3.5 text-teal-600 dark:text-[#19E3C4]" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                aria-label="Skip selected question"
-                onClick={onSkipComposer}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#9AA3B2] dark:hover:text-white cursor-pointer"
-              >
-                <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
+            <p className="text-[11px] text-[#5B6474] dark:text-[#8A91A3]">
+              Press <span className="cohost-kbd">1</span>–<span className="cohost-kbd">9</span> or tap any part to pulse the teal ring and speak a grounded explanation.
+            </p>
           </div>
         )}
-      </section>
 
-      {/* 3. Part Chips (Instant Spotlight + Voice Explanation) */}
-      <section aria-label="Product part chips" className="cohost-glass p-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="truncate font-display text-xs font-bold text-slate-900 dark:text-[#F4F6FA]">
-            Parts · {activeProduct.name}
-          </h3>
-          <span className="shrink-0 font-mono-tabular text-[10px] text-slate-500 dark:text-[#9AA3B2]">
-            {partLabels.length} labels
-          </span>
-        </div>
-
-        {partLabels.length === 0 ? (
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-[#9AA3B2]">
-            Use Scrape → SVG below to generate a labelled diagram.
-          </p>
-        ) : (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {partLabels.map((lbl) => {
-              const isActive = activeHighlight?.toLowerCase() === lbl.text.toLowerCase();
-              return (
-                <button
-                  key={lbl.id}
-                  type="button"
-                  data-testid={`highlight-part-${lbl.id}`}
-                  aria-pressed={isActive}
-                  onClick={() => onHighlightPartChip(lbl)}
-                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-xl px-2.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-teal-600 text-white shadow-xs dark:bg-[#19E3C4] dark:text-[#0B0D12]'
-                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400 hover:bg-teal-50/70 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:border-[#19E3C4]/50'
-                  }`}
-                >
-                  <Crosshair className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span>{lbl.text}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* 4. Interactive Studio Tools Tabs: Voice Description | Scrape → SVG | Camera AI */}
-      <section aria-label="Live studio tools" className="cohost-glass flex-1 p-3">
-        <div
-          role="tablist"
-          aria-label="Live studio workflow tabs"
-          className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200/90 bg-slate-100/90 p-0.5 text-[11px] dark:border-white/10 dark:bg-[#0B0D12]"
-        >
-          <button
-            type="button"
-            role="tab"
-            data-testid="studio-tab-voice"
-            aria-selected={toolTab === 'voice'}
-            onClick={() => setToolTab('voice')}
-            className={`inline-flex min-h-[30px] items-center justify-center gap-1 rounded-lg px-2 font-semibold transition-colors cursor-pointer ${
-              toolTab === 'voice'
-                ? 'bg-teal-600 text-white shadow-xs dark:bg-[#19E3C4] dark:text-[#0B0D12]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-[#9AA3B2] dark:hover:text-white'
-            }`}
-          >
-            <Mic className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>Voice</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            data-testid="studio-tab-scrape"
-            aria-selected={toolTab === 'scrape'}
-            onClick={() => setToolTab('scrape')}
-            className={`inline-flex min-h-[30px] items-center justify-center gap-1 rounded-lg px-2 font-semibold transition-colors cursor-pointer ${
-              toolTab === 'scrape'
-                ? 'bg-teal-600 text-white shadow-xs dark:bg-[#19E3C4] dark:text-[#0B0D12]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-[#9AA3B2] dark:hover:text-white'
-            }`}
-          >
-            <Wand2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>Scrape→SVG</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            data-testid="studio-tab-camera"
-            aria-selected={toolTab === 'camera'}
-            onClick={() => setToolTab('camera')}
-            className={`inline-flex min-h-[30px] items-center justify-center gap-1 rounded-lg px-2 font-semibold transition-colors cursor-pointer ${
-              toolTab === 'camera'
-                ? 'bg-teal-600 text-white shadow-xs dark:bg-[#19E3C4] dark:text-[#0B0D12]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-[#9AA3B2] dark:hover:text-white'
-            }`}
-          >
-            <Camera className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>Camera AI</span>
-          </button>
-        </div>
-
-        {/* TAB A: Input Voice Description Explanation (Gradium TTS + 6 Languages + 30s Accessibility Tour) */}
-        {toolTab === 'voice' && (
-          <div data-testid="studio-panel-voice" className="mt-2.5 space-y-2.5">
-            {/* Language Picker Row */}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-[#9AA3B2]">
-                Voice language
+        {/* TAB 3: VOICE (6 LANGUAGES + SPEAK LIVE + 30 S TOUR + HOLD-V SAY IT, SEE IT) */}
+        {activeTab === 'voice' && (
+          <div data-testid="cohost-panel-voice" className="space-y-3.5">
+            {/* 6 Languages */}
+            <div className="space-y-1.5">
+              <span className="block text-[12px] font-medium text-[#5B6474] dark:text-[#8A91A3]">
+                Voice &amp; answer language
               </span>
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="grid grid-cols-6 gap-1">
                 {APP_CONFIG.languages.map((lang) => {
                   const active = activeLang === lang.code;
                   return (
@@ -533,11 +575,12 @@ export function CoHostColumn({
                       type="button"
                       data-testid={`voice-lang-${lang.code}`}
                       aria-pressed={active}
+                      title={lang.label}
                       onClick={() => onChangeLang(lang.code)}
-                      className={`rounded-md px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold uppercase transition-colors cursor-pointer ${
+                      className={`h-8 rounded-[8px] font-mono-tabular text-[11px] font-semibold uppercase cursor-pointer ${
                         active
-                          ? 'bg-teal-600 text-white dark:bg-[#19E3C4] dark:text-[#0B0D12]'
-                          : 'border border-slate-200 bg-white text-slate-600 hover:text-slate-900 dark:border-white/10 dark:bg-[#1A1E27] dark:text-[#9AA3B2] dark:hover:text-white'
+                          ? 'bg-[#14B8A6] text-[#0B0D12]'
+                          : 'border border-[#E4E7EC] bg-[#F6F7F9] text-[#5B6474] hover:border-[#14B8A6] hover:text-[#0F1218] dark:border-[#232836] dark:bg-[#181C25] dark:text-[#8A91A3] dark:hover:text-[#E8EAF0]'
                       }`}
                     >
                       {lang.code}
@@ -547,49 +590,49 @@ export function CoHostColumn({
               </div>
             </div>
 
-            {/* Custom Voice Description Explanation Input */}
-            <form onSubmit={handleVoiceSubmit} className="space-y-2">
+            {/* Speak Live Text Box + Primary/Secondary Buttons */}
+            <form onSubmit={handleVoiceSubmit} className="space-y-2.5">
               <textarea
-                rows={2}
+                rows={3}
                 data-testid="voice-description-input"
-                aria-label="Voice description explanation text"
+                aria-label="Custom voice description to speak live"
                 value={voiceInput}
                 onChange={(e) => setVoiceInput(e.target.value)}
                 maxLength={240}
-                placeholder={`Type any ${activeProduct.name} explanation to speak live…`}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none dark:border-white/12 dark:bg-[#0B0D12] dark:text-[#F4F6FA] dark:focus:border-[#19E3C4]"
+                placeholder={`Type any ${activeProduct.name} callout to speak live…`}
+                className="w-full rounded-[10px] border border-[#E4E7EC] bg-[#F6F7F9] px-3 py-2 text-[13px] text-[#0F1218] placeholder:text-[#5B6474] focus:border-[#14B8A6] focus:outline-none dark:border-[#232836] dark:bg-[#0B0D12] dark:text-[#E8EAF0] dark:placeholder:text-[#8A91A3]"
               />
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <button
                   type="submit"
                   data-testid="voice-speak-custom-btn"
                   disabled={!voiceInput.trim() || isSpeaking}
-                  className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-45 dark:bg-[#19E3C4] dark:text-[#0B0D12] dark:hover:opacity-90 cursor-pointer"
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[#14B8A6] px-3 text-[13px] font-semibold text-[#0B0D12] whitespace-nowrap hover:bg-[#0D9488] disabled:opacity-45 cursor-pointer"
                 >
-                  <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{isSpeaking ? 'Speaking…' : 'Speak Live'}</span>
+                  <Volume2 className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span>{isSpeaking ? 'Speaking…' : 'Speak live'}</span>
                 </button>
 
                 <button
                   type="button"
                   data-testid="cohost-tour-btn"
-                  title="30-second Accessibility Audio Tour for blind & low-vision viewers"
+                  title="30-second audio tour stepping through every product part"
                   onClick={onToggleAudioTour}
-                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold cursor-pointer ${
+                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border px-3 text-[12px] font-semibold whitespace-nowrap cursor-pointer ${
                     isTourRunning
-                      ? 'border-rose-400 bg-rose-50 text-rose-700 dark:border-[#FF5A6A]/50 dark:bg-[#FF5A6A]/20 dark:text-[#FF5A6A]'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/12 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:bg-white/10'
+                      ? 'border-[#EF4444]/50 bg-[#EF4444]/15 text-[#EF4444]'
+                      : 'border-[#E4E7EC] bg-white text-[#0F1218] hover:border-[#14B8A6] dark:border-[#232836] dark:bg-[#181C25] dark:text-[#E8EAF0]'
                   }`}
                 >
-                  <Headphones className="h-3.5 w-3.5 text-teal-600 dark:text-[#19E3C4]" aria-hidden="true" />
-                  <span>{isTourRunning ? 'Stop Tour' : '30s Tour'}</span>
+                  <Headphones className="h-4 w-4 text-[#14B8A6]" strokeWidth={1.75} aria-hidden="true" />
+                  <span>{isTourRunning ? 'Stop tour' : '30 s tour'}</span>
                 </button>
               </div>
             </form>
 
-            {/* Live Waveform + Accessibility Attribution */}
-            <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/80 px-2.5 py-2 dark:border-white/8 dark:bg-[#0B0D12]/60">
+            {/* Gradium Audio Waveform Status */}
+            <div className="flex items-center justify-between rounded-[10px] border border-[#E4E7EC] bg-[#F6F7F9]/80 px-3 py-2 dark:border-[#232836] dark:bg-[#0B0D12]/60">
               <div className="flex items-center gap-2">
                 <div className="flex h-4 items-center gap-0.5" aria-hidden="true">
                   {[0, 1, 2, 3, 4].map((i) => (
@@ -599,115 +642,86 @@ export function CoHostColumn({
                         animationDelay: `${i * 110}ms`,
                         height: isSpeaking ? '14px' : '4px',
                       }}
-                      className={`w-1 rounded-full bg-teal-600 transition-all dark:bg-[#19E3C4] ${
+                      className={`w-1 rounded-full bg-[#14B8A6] transition-all ${
                         isSpeaking ? 'cohost-wave-bar' : 'opacity-40'
                       }`}
                     />
                   ))}
                 </div>
-                <span className="text-[11px] font-medium text-slate-600 dark:text-[#9AA3B2]">
-                  {isSpeaking ? 'Audio playing on stream' : 'Audio description ready'}
+                <span className="text-[11px] text-[#5B6474] dark:text-[#8A91A3]">
+                  {isSpeaking ? 'Playing on stream' : 'Voice ready'}
                 </span>
               </div>
-              <span className="font-mono-tabular text-[10px] font-semibold text-teal-700 dark:text-[#19E3C4]">
-                voice by Gradium
+              <span className="font-mono-tabular text-[10px] font-medium text-[#14B8A6]">
+                Gradium
               </span>
             </div>
-          </div>
-        )}
 
-        {/* TAB B: 1-Click Web Scraping → Generate SVG Images (Tavily → Gemini Curator → F13 SVG) */}
-        {toolTab === 'scrape' && (
-          <div data-testid="studio-panel-scrape" className="mt-2.5 space-y-2.5">
-            <p className="text-[11px] text-slate-500 dark:text-[#9AA3B2]">
-              Scrape live specs with <strong className="text-amber-600 dark:text-[#FFB020]">Tavily</strong>, curate parts with <strong className="text-[#5B6CFF] dark:text-[#96A2FF]">Gemini</strong>, and draw a fresh labelled <strong className="text-teal-700 dark:text-[#19E3C4]">F13 SVG</strong> onto the stage.
-            </p>
-
-            <form onSubmit={handleScrapeDrawSubmit} className="space-y-2">
-              <input
-                type="text"
-                data-testid="scrape-svg-query-input"
-                aria-label="Product name or URL to web scrape and draw SVG"
-                value={scrapeQuery}
-                onChange={(e) => setScrapeQuery(e.target.value)}
-                placeholder="Product name or brand model…"
-                className="min-h-[36px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none dark:border-white/12 dark:bg-[#0B0D12] dark:text-[#F4F6FA] dark:focus:border-[#19E3C4]"
-              />
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="submit"
-                  data-testid="scrape-and-draw-svg-btn"
-                  disabled={isGeneratingSvgFromScrape || isScrapingTavily}
-                  className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-50 dark:bg-[#19E3C4] dark:text-[#0B0D12] dark:hover:opacity-90 cursor-pointer"
-                >
-                  {isGeneratingSvgFromScrape ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      <span>{scrapeStageLabel || 'Generating SVG…'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Scrape &amp; Draw SVG</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="cohost-tavily-btn"
-                  onClick={onScrapeTavily}
-                  disabled={isScrapingTavily || isGeneratingSvgFromScrape}
-                  title="Scrape web specs only via Tavily"
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/12 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:bg-white/10 cursor-pointer"
-                >
-                  {isScrapingTavily ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600 dark:text-[#FFB020]" aria-hidden="true" />
-                  ) : (
-                    <Globe className="h-3.5 w-3.5 text-amber-600 dark:text-[#FFB020]" aria-hidden="true" />
-                  )}
-                  <span>Specs</span>
-                </button>
-              </div>
-            </form>
-
-            {/* Scraped Verified Sources & Live Facts Summary */}
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-2.5 text-[11px] dark:border-white/8 dark:bg-[#0B0D12]/60">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-700 dark:text-[#F4F6FA]">
-                  Verified sources ({activeProduct.webSources?.length ?? 0})
+            {/* Hold-V: Say it, see it (Voice-to-F13 Drawing) */}
+            <div className="space-y-2 border-t border-[#E4E7EC] pt-3 dark:border-[#232836]">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[#0F1218] dark:text-[#E8EAF0]">
+                  Say it, see it
                 </span>
-                <span className="font-mono-tabular text-[10px] text-amber-700 dark:text-[#FFB020]">
-                  Tavily + F13
-                </span>
+                <span className="cohost-kbd">Hold V</span>
               </div>
-              {activeProduct.webSources && activeProduct.webSources.length > 0 ? (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {activeProduct.webSources.map((domain) => (
-                    <span
-                      key={domain}
-                      className="rounded-md border border-amber-400/30 bg-amber-50 px-1.5 py-0.5 font-mono-tabular text-[10px] text-amber-800 dark:bg-[#FFB020]/10 dark:text-[#FFB020]"
-                    >
-                      {domain}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-1 text-slate-500 dark:text-[#9AA3B2]">
-                  Click Scrape &amp; Draw SVG to pull live web specs and redraw {activeProduct.name}.
+
+              <button
+                type="button"
+                data-testid="say-it-see-it-btn"
+                disabled={!sayItSupported}
+                onPointerDown={onStartSayItSeeIt}
+                onPointerUp={onStopSayItSeeIt}
+                onPointerLeave={() => {
+                  if (isSayItListening) onStopSayItSeeIt();
+                }}
+                className={`flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border text-[12px] font-semibold cursor-pointer disabled:opacity-45 ${
+                  isSayItListening
+                    ? 'border-[#EF4444] bg-[#EF4444]/15 text-[#EF4444]'
+                    : 'border-[#E4E7EC] bg-white text-[#0F1218] hover:border-[#14B8A6] dark:border-[#232836] dark:bg-[#181C25] dark:text-[#E8EAF0]'
+                }`}
+              >
+                <Mic
+                  className={`h-4 w-4 ${isSayItListening ? 'animate-pulse text-[#EF4444]' : 'text-[#14B8A6]'}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>
+                  {!sayItSupported
+                    ? 'Speech recognition unavailable in this browser'
+                    : isSayItListening
+                      ? 'Listening… release to draw with F13'
+                      : 'Hold to describe a part or diagram'}
+                </span>
+              </button>
+
+              {sayItTranscript && (
+                <p
+                  data-testid="say-it-transcript"
+                  className="rounded-[10px] border border-[#14B8A6]/35 bg-[#14B8A6]/8 px-2.5 py-1.5 font-mono-tabular text-[11px] text-[#0F1218] dark:text-[#E8EAF0]"
+                >
+                  “{sayItTranscript}”
                 </p>
               )}
             </div>
           </div>
         )}
 
-        {/* TAB C: Camera Co-Host AI (1 FPS Gemini Vision) */}
-        {toolTab === 'camera' && (
-          <div data-testid="studio-panel-camera" className="mt-2.5 space-y-2.5">
+        {/* TAB 4: CAMERA AI (1 FPS GEMINI VISION) */}
+        {activeTab === 'camera' && (
+          <div data-testid="cohost-panel-camera" className="space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-[14px] font-bold text-[#0F1218] dark:text-[#E8EAF0]">
+                Camera AI
+              </h2>
+              <span className="font-mono-tabular text-[11px] text-[#5B6474] dark:text-[#8A91A3]">
+                ≤ 1 FPS · 768 px
+              </span>
+            </div>
+
             {cameraReconnecting && (
-              <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-[#FFB020]">
-                <span className="h-2 w-2 rounded-full bg-amber-500 dark:bg-[#FFB020]" aria-hidden="true" />
+              <div className="flex items-center gap-1.5 text-[11px] text-[#F5B544]">
+                <span className="h-2 w-2 rounded-full bg-[#F5B544]" aria-hidden="true" />
                 <span>Refreshing vision session…</span>
               </div>
             )}
@@ -715,9 +729,9 @@ export function CoHostColumn({
             {suggestedSwitchProduct && (
               <div
                 data-testid="camera-switch-banner"
-                className="flex items-center justify-between gap-2 rounded-xl border border-teal-400 bg-teal-50 px-2.5 py-2 text-xs dark:border-[#19E3C4]/50 dark:bg-[#19E3C4]/15"
+                className="flex items-center justify-between gap-2 rounded-[10px] border border-[#14B8A6] bg-[#14B8A6]/12 px-3 py-2 text-[12px]"
               >
-                <span className="text-slate-800 dark:text-[#F4F6FA]">
+                <span className="text-[#0F1218] dark:text-[#E8EAF0]">
                   Detected <strong>{suggestedSwitchProduct.name}</strong>.
                   {autoPinSecondsLeft !== null ? ` Pinning in ${autoPinSecondsLeft}s…` : ' Pin it?'}
                 </span>
@@ -725,7 +739,7 @@ export function CoHostColumn({
                   <button
                     type="button"
                     onClick={() => onAcceptSwitchProduct(suggestedSwitchProduct.id)}
-                    className="rounded-lg bg-teal-600 px-2 py-1 text-[11px] font-bold text-white dark:bg-[#19E3C4] dark:text-[#0B0D12] cursor-pointer"
+                    className="rounded-[8px] bg-[#14B8A6] px-2 py-1 text-[11px] font-semibold text-[#0B0D12] cursor-pointer"
                   >
                     Pin
                   </button>
@@ -733,7 +747,7 @@ export function CoHostColumn({
                     type="button"
                     aria-label="Dismiss product switch suggestion"
                     onClick={onDismissSwitchProduct}
-                    className="rounded-lg p-1 text-slate-500 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer"
+                    className="rounded-[8px] p-1 text-[#5B6474] hover:text-[#0F1218] dark:text-[#8A91A3] cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -741,44 +755,42 @@ export function CoHostColumn({
               </div>
             )}
 
-            <div className="flex items-center gap-3">
-              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-white/10 dark:bg-[#0B0D12]">
+            <div className="flex items-center gap-3 rounded-[12px] border border-[#E4E7EC] bg-[#F6F7F9]/80 p-3 dark:border-[#232836] dark:bg-[#0B0D12]/60">
+              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-[10px] border border-[#E4E7EC] bg-white dark:border-[#232836] dark:bg-[#12151C]">
                 {latestThumbUrl ? (
                   <img
                     src={latestThumbUrl}
-                    alt="Latest camera co-host frame"
+                    alt="Latest camera AI frame"
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center font-mono-tabular text-[10px] text-slate-400 dark:text-slate-500">
-                    768px
+                  <div className="flex h-full w-full items-center justify-center">
+                    <Camera className="h-5 w-5 text-[#8A91A3]/60" strokeWidth={1.75} aria-hidden="true" />
                   </div>
                 )}
               </div>
 
-              <div className="min-w-0 flex-1 space-y-1 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold text-slate-900 dark:text-[#F4F6FA]">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="truncate font-semibold text-[#0F1218] dark:text-[#E8EAF0]">
                     {detectedProduct ? detectedProduct.name : cameraAiOn ? 'Watching stream…' : 'Paused'}
                   </span>
-                  <span className="font-mono-tabular text-[11px] font-semibold text-teal-700 dark:text-[#19E3C4]">
+                  <span className="font-mono-tabular text-[11px] font-semibold text-[#14B8A6]">
                     {cameraReading ? `${Math.round(cameraReading.confidence * 100)}%` : '0%'}
                   </span>
                 </div>
 
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E4E7EC] dark:bg-[#232836]">
                   <div
-                    className="h-full rounded-full bg-teal-600 transition-all duration-200 dark:bg-[#19E3C4]"
-                    style={{
-                      width: `${Math.round((cameraReading?.confidence ?? 0) * 100)}%`,
-                    }}
+                    className="h-full rounded-full bg-[#14B8A6] transition-all duration-200"
+                    style={{ width: `${Math.round((cameraReading?.confidence ?? 0) * 100)}%` }}
                   />
                 </div>
 
-                <p className="truncate text-[11px] text-slate-500 dark:text-[#9AA3B2]">
+                <p className="truncate text-[11px] text-[#5B6474] dark:text-[#8A91A3]">
                   Part in view:{' '}
-                  <span className="font-medium text-slate-800 dark:text-[#F4F6FA]">
+                  <span className="font-medium text-[#0F1218] dark:text-[#E8EAF0]">
                     {cameraReading?.partInView || 'None'}
                   </span>
                 </p>
@@ -790,31 +802,31 @@ export function CoHostColumn({
               data-testid="camera-ai-toggle-btn"
               aria-pressed={cameraAiOn}
               onClick={onToggleCameraAi}
-              className={`flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+              className={`flex h-10 w-full items-center justify-center gap-2 rounded-[10px] text-[13px] font-semibold cursor-pointer ${
                 cameraAiOn
-                  ? 'border-teal-500/40 bg-teal-50 text-teal-800 hover:bg-teal-100 dark:border-[#19E3C4]/40 dark:bg-[#19E3C4]/12 dark:text-[#19E3C4]'
-                  : 'border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200 dark:border-white/12 dark:bg-[#1A1E27] dark:text-[#F4F6FA] dark:hover:bg-white/10'
+                  ? 'border border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]'
+                  : 'bg-[#14B8A6] text-[#0B0D12] hover:bg-[#0D9488]'
               }`}
             >
               {cameraAiOn ? (
                 <>
-                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Pause className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   <span>Pause camera AI</span>
                 </>
               ) : (
                 <>
-                  <Play className="h-3.5 w-3.5 text-teal-600 dark:text-[#19E3C4]" aria-hidden="true" />
-                  <span>Start camera AI (1 FPS)</span>
+                  <Play className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Start camera AI</span>
                 </>
               )}
             </button>
 
-            <p className="text-[10px] text-slate-500 dark:text-[#9AA3B2]">
-              Frames go to Gemini only while this is on; nothing is stored.
+            <p className="text-[11px] leading-relaxed text-[#5B6474] dark:text-[#8A91A3]">
+              Frames are only sent to Gemini Vision while this toggle is on; nothing is saved or recorded.
             </p>
           </div>
         )}
-      </section>
+      </div>
     </aside>
   );
 }

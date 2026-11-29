@@ -21,8 +21,8 @@
  * - Directly unit-tested via `node:test`.
  */
 
-import { APP_CONFIG } from '../config/appConfig';
-import { logFunctionCall } from '../utils/logger';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { logFunctionCall } from '../utils/logger.ts';
 import type {
   AnswerResult,
   AudioDescriptionTour,

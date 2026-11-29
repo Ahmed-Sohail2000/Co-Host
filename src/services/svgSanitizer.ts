@@ -18,7 +18,7 @@
  * - Guaranteeing no executable payloads reach the host panel or OBS overlay.
  */
 
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 const DANGEROUS_TAG_BLOCK_REGEX =
   /<\s*(script|foreignObject|iframe|object|embed|applet)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi;

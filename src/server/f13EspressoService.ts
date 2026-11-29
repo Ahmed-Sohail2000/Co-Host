@@ -23,16 +23,24 @@
  * - Producing photo + aligned SVG pairs for live Drawing ↔ Photo cross-fades.
  */
 
-import { APP_CONFIG, F13_ALL_LANGUAGES } from '../config/appConfig';
+import { APP_CONFIG, F13_ALL_LANGUAGES } from '../config/appConfig.ts';
 import type {
   F13DrawOptions,
   F13DrawResponse,
   F13LanguageCode,
   PartnerHealthItem,
 } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 const VALID_F13_LANG_SET = new Set<string>(F13_ALL_LANGUAGES.map((l) => l.code));
+
+export class F13UnsupportedRequestError extends Error {
+  public readonly code = 'unsupported_request';
+  constructor(message: string) {
+    super(message);
+    this.name = 'F13UnsupportedRequestError';
+  }
+}
 
 export interface F13OpenAiRequestBody {
   model: string;
@@ -46,8 +54,8 @@ export interface F13OpenAiRequestBody {
         >;
   }>;
   labels: boolean;
-  language: string;
-  photo?: boolean;
+  photo: boolean;
+  language?: string;
 }
 
 /**
@@ -130,7 +138,8 @@ export function validateF13ReferenceImage(imageDataUrl?: string): string | undef
 
 /**
  * Build a spec-compliant F13 Espresso `/v1/chat/completions` request payload.
- * Exported as a pure function for deterministic unit testing.
+ * Sends `labels: true` and `photo: true` by default, and includes `language`
+ * whenever the requested language is not English (`'en'`).
  *
  * @param options - F13 draw request options (`request`, `labels`, `language`, `photo`, `imageDataUrl`).
  * @returns OpenAI-compatible JSON request body for F13 Espresso.
@@ -147,6 +156,7 @@ export function buildF13RequestBody(options: F13DrawOptions): F13OpenAiRequestBo
 
   const language = normalizeF13Language(options.language);
   const labels = options.labels !== false;
+  const photo = options.photo !== false;
   const validatedImage = validateF13ReferenceImage(options.imageDataUrl);
 
   const content = validatedImage
@@ -160,11 +170,11 @@ export function buildF13RequestBody(options: F13DrawOptions): F13OpenAiRequestBo
     model: APP_CONFIG.f13Espresso.model,
     messages: [{ role: 'user', content }],
     labels,
-    language,
+    photo,
   };
 
-  if (options.photo === true) {
-    body.photo = true;
+  if (language !== 'en') {
+    body.language = language;
   }
 
   return body;
@@ -199,7 +209,7 @@ export async function checkF13EspressoHealth(): Promise<PartnerHealthItem> {
       return {
         ok: true,
         mode: 'F13 Espresso Cloud',
-        detail: 'Connected to F13 Espresso (/v1/models OK, 55 languages & photo mode ready).',
+        detail: 'Connected to F13 Espresso (/v1/models OK, 55 languages & photo:true ready).',
       };
     }
     if (res.status === 401) {
@@ -226,21 +236,22 @@ export async function checkF13EspressoHealth(): Promise<PartnerHealthItem> {
 }
 
 /**
- * Generate a labelled SVG (and optional aligned raster PNG when `photo: true`)
+ * Generate a labelled SVG and aligned 1024×1024 raster PNG (`photo: true`)
  * directly via F13 Espresso's `POST /v1/chat/completions` endpoint.
- * Implements the official retry policy: 300s timeout, single retry on 502/504,
- * and `Retry-After` handling on 429.
+ * Implements 300s timeout, single retry on 502/504, 1s wait on 429, and typed
+ * `F13UnsupportedRequestError` on 422 for single-pass Gemini rephrasing.
  *
  * @param options - F13 drawing options.
- * @returns `F13DrawResponse` containing raw SVG, optional photo data URL, and timing.
+ * @returns `F13DrawResponse` containing raw SVG, aligned photo data URL, and timing.
  */
 export async function drawWithEspressoServer(options: F13DrawOptions): Promise<F13DrawResponse> {
   const body = buildF13RequestBody(options);
+  const resolvedLang = body.language || 'en';
   logFunctionCall('drawWithEspressoServer', {
     model: body.model,
-    language: body.language,
+    language: resolvedLang,
     labels: body.labels,
-    photo: Boolean(body.photo),
+    photo: body.photo,
     hasReferenceImage: Array.isArray(body.messages[0].content),
     promptLength: options.request.length,
   });
@@ -296,14 +307,6 @@ export async function drawWithEspressoServer(options: F13DrawOptions): Promise<F
             : null;
 
         const seconds = Number(((Date.now() - startedAt) / 1000).toFixed(1));
-        console.info('[CoHost][F13] Generated SVG', {
-          language: body.language,
-          labels: body.labels,
-          photoReturned: Boolean(photoDataUrl),
-          svgBytes: svg.length,
-          seconds,
-        });
-
         return {
           svg,
           photoDataUrl,
@@ -311,7 +314,7 @@ export async function drawWithEspressoServer(options: F13DrawOptions): Promise<F
           photoHeight: img?.height ?? null,
           seconds,
           source: 'f13-cloud',
-          language: body.language,
+          language: resolvedLang,
         };
       }
 
@@ -320,9 +323,9 @@ export async function drawWithEspressoServer(options: F13DrawOptions): Promise<F
       }
 
       if (res.status === 422) {
-        throw new Error(
+        throw new F13UnsupportedRequestError(
           json.error?.message ||
-            'F13 Espresso could not satisfy this request (422 unsupported_request). Try describing the visual subject clearly.'
+            'F13 Espresso could not satisfy this request (422 unsupported_request).'
         );
       }
 
@@ -334,9 +337,11 @@ export async function drawWithEspressoServer(options: F13DrawOptions): Promise<F
       if (shouldRetry) {
         const retryAfterSec = Number(res.headers.get('retry-after') || '0');
         const waitMs =
-          res.status === 429 && Number.isFinite(retryAfterSec) && retryAfterSec > 0
-            ? Math.min(retryAfterSec * 1000, 10_000)
-            : 1500;
+          res.status === 429
+            ? Number.isFinite(retryAfterSec) && retryAfterSec > 0
+              ? Math.min(retryAfterSec * 1000, 10_000)
+              : APP_CONFIG.f13Espresso.rateLimitWaitMs
+            : 1000;
         await new Promise((resolve) => setTimeout(resolve, waitMs));
         continue;
       }

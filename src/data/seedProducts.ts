@@ -65,6 +65,7 @@ export function createSeedProducts(): Product[] {
         'Full-grain leather base is water resistant',
         'Front pocket holds phone, wallet, and keys',
       ],
+      generatedPhotoDataUrl: '/assets/backpack_studio_photo.jpg',
       svgs: {
         en: SAMPLE_BACKPACK_SVG,
       },

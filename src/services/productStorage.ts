@@ -71,7 +71,11 @@ function normalizeStoredProduct(raw: unknown, index: number): Product | null {
     category: typeof obj.category === 'string' ? obj.category : undefined,
     photoDataUrl: typeof obj.photoDataUrl === 'string' ? obj.photoDataUrl : undefined,
     generatedPhotoDataUrl:
-      typeof obj.generatedPhotoDataUrl === 'string' ? obj.generatedPhotoDataUrl : undefined,
+      typeof obj.generatedPhotoDataUrl === 'string' && obj.generatedPhotoDataUrl.trim()
+        ? obj.generatedPhotoDataUrl
+        : id === 'bag'
+          ? '/assets/backpack_studio_photo.jpg'
+          : undefined,
     curatedPrompt: typeof obj.curatedPrompt === 'string' ? obj.curatedPrompt : undefined,
     webSources: Array.isArray(obj.webSources)
       ? obj.webSources.filter((s): s is string => typeof s === 'string')
@@ -149,7 +153,7 @@ export function loadSettings(): CoHostSettings {
     f13DefaultLanguage: 'en',
     f13DefaultKind: 'diagram',
     f13IncludeLabels: true,
-    f13PhotoMode: false,
+    f13PhotoMode: true,
     f13AnimateBuild: true,
     f13GeminiCurator: true,
   };
@@ -192,7 +196,7 @@ export function loadSettings(): CoHostSettings {
         ? parsed.f13DefaultKind
         : 'diagram';
     const f13IncludeLabels = parsed.f13IncludeLabels === false ? false : true;
-    const f13PhotoMode = parsed.f13PhotoMode === true;
+    const f13PhotoMode = parsed.f13PhotoMode === false ? false : true;
     const f13AnimateBuild = parsed.f13AnimateBuild === false ? false : true;
     const f13GeminiCurator = parsed.f13GeminiCurator === false ? false : true;
 

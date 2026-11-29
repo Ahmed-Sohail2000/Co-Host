@@ -20,11 +20,11 @@
  */
 
 import express, { type Request, type Response, type Router } from 'express';
-import { APP_CONFIG } from '../config/appConfig';
-import { cleanText } from '../services/chatSecurity';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { cleanText } from '../services/chatSecurity.ts';
 import type { PartnerHealthItem, SupportedLang } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
-import { auditProjectWorkspace, scanFileContent } from './aikidoScanner';
+import { logFunctionCall } from '../utils/logger.ts';
+import { auditProjectWorkspace, scanFileContent } from './aikidoScanner.ts';
 import {
   checkClickHouseHealth,
   fetchClickHouseInventory,
@@ -32,16 +32,18 @@ import {
   fetchClickHouseStats,
   insertClickHouseEvent,
   upsertClickHouseProducts,
-} from './clickhouseService';
+} from './clickhouseService.ts';
 import {
   checkF13EspressoHealth,
   drawWithEspressoServer,
+  F13UnsupportedRequestError,
   isF13EspressoConfigured,
-} from './f13EspressoService';
-import { getGeminiClient } from './geminiClient';
-import { checkGradiumHealth, gradiumTTS } from './gradiumTts';
-import { checkTavilyHealth, searchTavilyServer } from './tavilyService';
-import { pollYouTubeLiveChat } from './youtubeChatService';
+} from './f13EspressoService.ts';
+import { curateF13PromptWithGemini } from './f13PromptCurator.ts';
+import { getGeminiClient } from './geminiClient.ts';
+import { checkGradiumHealth, gradiumTTS } from './gradiumTts.ts';
+import { checkTavilyHealth, searchTavilyServer } from './tavilyService.ts';
+import { pollYouTubeLiveChat } from './youtubeChatService.ts';
 
 /**
  * Run a harmless metadata check against the configured Gemini model to confirm
@@ -117,13 +119,14 @@ export function createPartnerRouter(): Router {
   /**
    * POST /api/partners/f13/draw
    * Direct server-side F13 Espresso SVG generator (text, reference image,
-   * 55 languages, labels, and optional aligned photo:true).
+   * 55 languages, labels:true, and photo:true by default). On HTTP 422
+   * (`unsupported_request`), asks Gemini to rephrase the visual prompt once.
    */
   router.post('/f13/draw', async (req: Request, res: Response) => {
     const request = cleanText(req.body?.request || req.body?.prompt, APP_CONFIG.f13Espresso.maxRequestChars);
     const language = cleanText(req.body?.language, 16) || 'en';
     const labels = req.body?.labels !== false;
-    const photo = req.body?.photo === true;
+    const photo = req.body?.photo !== false;
     const imageDataUrl =
       typeof req.body?.imageDataUrl === 'string'
         ? req.body.imageDataUrl
@@ -157,6 +160,33 @@ export function createPartnerRouter(): Router {
       });
       res.json(result);
     } catch (err) {
+      if (err instanceof F13UnsupportedRequestError) {
+        try {
+          const rephrased = await curateF13PromptWithGemini({
+            productName: request.slice(0, 80),
+            idea: `Rephrase as a clear, concrete, visually drawable labelled product diagram: ${request}`,
+            facts: [],
+            language,
+            kind: 'diagram',
+            photo,
+            imageDataUrl,
+          });
+          const retryResult = await drawWithEspressoServer({
+            request: rephrased.prompt,
+            labels,
+            language,
+            photo,
+            imageDataUrl,
+          });
+          res.json(retryResult);
+          return;
+        } catch (retryErr) {
+          const retryMsg =
+            retryErr instanceof Error ? retryErr.message : 'F13 Espresso retry after Gemini rephrase failed.';
+          res.status(422).json({ error: retryMsg });
+          return;
+        }
+      }
       const message = err instanceof Error ? err.message : 'F13 Espresso request failed.';
       res.status(502).json({ configured: true, error: message });
     }

@@ -15,10 +15,10 @@
  * - Cleanly surfacing `"Add YOUTUBE_API_KEY"` when the secret is absent.
  */
 
-import { APP_CONFIG } from '../config/appConfig';
-import { cleanText } from '../services/chatSecurity';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { cleanText } from '../services/chatSecurity.ts';
 import type { ChatRole, YouTubeChatResponse } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
+import { logFunctionCall } from '../utils/logger.ts';
 
 interface YouTubeMessageItem {
   id?: string;

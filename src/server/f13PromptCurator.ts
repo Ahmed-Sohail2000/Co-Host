@@ -19,16 +19,16 @@
  */
 
 import { ThinkingLevel, Type } from '@google/genai';
-import { APP_CONFIG } from '../config/appConfig';
-import { cleanText } from '../services/chatSecurity';
+import { APP_CONFIG } from '../config/appConfig.ts';
+import { cleanText } from '../services/chatSecurity.ts';
 import type {
   CuratedF13PromptResult,
   F13DrawingKind,
   F13LanguageCode,
 } from '../types/cohost';
-import { logFunctionCall } from '../utils/logger';
-import { normalizeF13Language, validateF13ReferenceImage } from './f13EspressoService';
-import { runGeminiGenerateContent } from './geminiClient';
+import { logFunctionCall } from '../utils/logger.ts';
+import { normalizeF13Language, validateF13ReferenceImage } from './f13EspressoService.ts';
+import { runGeminiGenerateContent } from './geminiClient.ts';
 
 const VALID_KINDS: readonly F13DrawingKind[] = ['drawing', 'diagram', 'chart', 'map'];
 
