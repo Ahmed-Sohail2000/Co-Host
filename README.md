@@ -4,7 +4,7 @@ Co-host is an AI co-host for live shopping. Sellers on Whatnot, TikTok Shop and 
 
 Nobody draws these cards by hand. An agent researches each lot, writes the facts with their sources, and asks **F13 Espresso** for a labelled vector drawing. The seller approves the card, and it goes on air through OBS. During the show, the seller can ask for a new picture out loud or with a phone snap, and Co-host draws it while the show goes on.
 
-**▶ 2-minute video:** [Loom](https://www.loom.com/share/5bd18f5c826f4dc8a11896161bd7e1e6) · **Pitch and business case:** [docs](https://claude.ai/artifact/QzNdxqtHprSTkEbuUcUJcQ)
+**▶ 2-minute video:** [Loom](https://www.loom.com/share/06d36bb179c642658bc72448fcb53f2e) · **Pitch and business case:** [docs](https://claude.ai/artifact/QzNdxqtHprSTkEbuUcUJcQ)
 
 **Code:** https://github.com/Ahmed-Sohail2000/Co-Host
 
