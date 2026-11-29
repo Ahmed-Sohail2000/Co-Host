@@ -955,10 +955,10 @@ function renderLiveQueue() {
     b.onclick = () => {
       b.blur();
       if (appState?.onAir?.cardId === item.id) {
-        lastAirTarget = { cardId: item.id, svgUrl: item.svgPath, title: item.title, caption: item.question || "" };
+        lastAirTarget = { cardId: item.id, svgUrl: item.svgPath, title: item.title, caption: item.question || "", lotId: appState?.currentLotId || null };
         api("/api/air", { cardId: null });
       } else {
-        lastAirTarget = { cardId: item.id, svgUrl: item.svgPath, title: item.title, caption: item.question || "" };
+        lastAirTarget = { cardId: item.id, svgUrl: item.svgPath, title: item.title, caption: item.question || "", lotId: appState?.currentLotId || null };
         api("/api/air", { cardId: item.id, svgUrl: item.svgPath, title: item.title, highlight: null, caption: item.question || "" });
       }
     };
@@ -969,7 +969,16 @@ function renderLiveQueue() {
 }
 
 let lastAirTarget = null;
-let lastKnownLotId = null;
+// Which Run-of-Show product was selected when the current on-air card went up
+let airedOnLotId = null;
+let lastSeenAirCardId = null;
+
+/** Remembers the selected product at the moment a new card goes on air (called on every SSE update). */
+function trackAirContext(st) {
+  const id = st?.onAir?.cardId || null;
+  if (id && id !== lastSeenAirCardId) airedOnLotId = st.currentLotId || null;
+  lastSeenAirCardId = id;
+}
 
 // One-hand German QWERTZ-friendly hotkeys on Live view
 window.addEventListener("keydown", (e) => {
@@ -979,12 +988,6 @@ window.addEventListener("keydown", (e) => {
   if (isTextTyping) return;
   if (!$("view-live").classList.contains("active")) return;
   const { product, card, facts } = getCurrentProductAndCard();
-
-  // If the seller switched to a different Run-of-Show product, clear any sticky Ask Co-host toggle
-  if (appState?.currentLotId && appState.currentLotId !== lastKnownLotId) {
-    lastKnownLotId = appState.currentLotId;
-    if (!appState?.onAir || appState.onAir.cardId === card?.id) lastAirTarget = null;
-  }
 
   if (e.key === "Escape") {
     e.preventDefault();
@@ -1005,19 +1008,23 @@ window.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (el && el.tagName === "BUTTON") el.blur();
     const onAir = appState?.onAir;
+    const lotId = appState?.currentLotId || null;
+    const lotCard = card?.approved && card.svgPath ? card : null;
+    const showLotCard = () => api("/api/air", { cardId: lotCard.id, svgUrl: lotCard.svgPath, title: product.title, highlight: null, caption: "" });
     if (onAir?.cardId) {
-      lastAirTarget = { cardId: onAir.cardId, svgUrl: onAir.svgUrl, title: onAir.title, caption: onAir.caption || "" };
+      // Seller picked another product while a card is on air → switch straight to it
+      if (lotCard && lotCard.id !== onAir.cardId && lotId !== airedOnLotId) return showLotCard();
+      lastAirTarget = { cardId: onAir.cardId, svgUrl: onAir.svgUrl, title: onAir.title, caption: onAir.caption || "", lotId };
       if (onAir.highlight) {
         return api("/api/air", { cardId: onAir.cardId, svgUrl: onAir.svgUrl, title: onAir.title, highlight: null, caption: "" });
       }
       return api("/api/air", { cardId: null });
     }
-    if (lastAirTarget?.cardId && lastAirTarget.svgUrl) {
+    // Re-show the card that was just hidden, unless the seller has since picked another product
+    if (lastAirTarget?.cardId && lastAirTarget.svgUrl && (lastAirTarget.lotId === lotId || !lotCard)) {
       return api("/api/air", { cardId: lastAirTarget.cardId, svgUrl: lastAirTarget.svgUrl, title: lastAirTarget.title, highlight: null, caption: "" });
     }
-    if (card?.approved && card.svgPath) {
-      return api("/api/air", { cardId: card.id, svgUrl: card.svgPath, title: product.title, highlight: null, caption: "" });
-    }
+    if (lotCard) return showLotCard();
   }
   if (["1", "2", "3", "4"].includes(e.key)) {
     const onAir = appState?.onAir;
@@ -1133,6 +1140,7 @@ function connectSse() {
   const es = new EventSource("/api/events");
   es.onmessage = (e) => {
     appState = JSON.parse(e.data);
+    trackAirContext(appState);
     renderAll();
   };
   es.onerror = () => {
