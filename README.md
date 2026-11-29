@@ -237,9 +237,17 @@ The Live page is what the seller keeps open during the show. It has three column
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td width="55%"><img src="docs/screenshots/17-overlay-flaw-spot.png" alt="The card with a red flaw spot on the slab corner and condition pills Used, Excellent, Graded Slab and a Light Scratches flaw"></td>
+    <td><b>Red flaw spot.</b> Under the Live monitor, the flaw buttons list the card's own F13 labels. Click one, here <b>slab corner</b>, and that exact part is circled in red on stream. The condition chips update the pills at the same time, and a flaw turns its pill red.</td>
+  </tr>
+</table>
+
 ### Phone remote
 
-<img src="docs/screenshots/16-phone-remote.png" width="280" align="right" alt="The phone remote: active product, condition pills, fact buttons 1-4, Show Product, Hide OBS, Prev and Next">
+<img src="docs/screenshots/18-phone-remote-ask.png" width="240" align="right" alt="The phone remote, Ask Co-host tab: Voice, Snap, a text box and recent cards with Show buttons">
+<img src="docs/screenshots/16-phone-remote.png" width="240" align="right" alt="The phone remote: active product, condition pills, fact buttons 1-4, Show Product, Hide OBS, Prev and Next">
 
 Scan the QR code in the console sidebar with a phone on the same Wi-Fi. The link carries a per-session key, and the phone can't send commands without it.
 
@@ -298,16 +306,16 @@ CSV / list → Tavily (sources) → Gemini (facts, F13 request) → F13 Espresso
 
 ## What we used
 
-| Part | Tool | What it does |
-|---|---|---|
-| Cards | F13 Espresso | draws every labelled vector card, from text or a reference photo, in 55 label languages, plus maps and charts |
-| Agent | Google DeepMind Gemini | writes the facts and the F13 request, maps facts to labels, checks photos and routes voice cues |
-| Research | [Tavily](https://www.tavily.com/) | finds the sources behind every fact |
-| Voice | Gradium | realtime speech-to-text for hands-free cues |
-| Analytics | [ClickHouse](https://clickhouse.com/) | logs every cue, highlight, question and snap |
-| Security | [Aikido](https://www.aikido.dev/) | scans the repository |
-| Stream | OBS Studio | shows the overlay as a Browser Source |
-| App | Node.js 20+, Express 5, Server-Sent Events | the server; the console, overlay and remote are plain HTML, CSS and JS with no build step |
+| Partner | What it does | Where in the app | When it runs |
+|---|---|---|---|
+| **F13 Espresso** | draws every labelled vector card, from text or a reference photo, in 55 label languages, plus maps and charts; also returns an aligned photo for the wipe | Products & cards (**Research & Draw**, **Redraw SVG Only**), Ask Co-host, Snap | before the show, and on request during it, as background jobs |
+| **Google DeepMind Gemini** | writes the facts and the F13 request, maps each fact to a real label, checks photos, and routes voice and text cues | Products & cards (facts, request), Ask Co-host, voice cues | before the show, and on every live request |
+| **[Tavily](https://www.tavily.com/)** | finds the sources behind every fact, with links | Products & cards (the source links under each fact) | before the show |
+| **Gradium** | realtime speech-to-text for hands-free cues | **🎙️ Voice** on Home, Live and the phone remote | during the show |
+| **[ClickHouse](https://clickhouse.com/)** | logs every card shown, highlight, question and snap | Home (**Live Show Analytics**) | all the time; falls back to memory |
+| **[Aikido](https://www.aikido.dev/)** | scanned the repository for vulnerabilities | [`SECURITY.md`](SECURITY.md) | during development |
+
+Around them: **OBS Studio** shows the overlay as a Browser Source, and the app itself is Node.js 20+, Express 5 and Server-Sent Events, with plain HTML, CSS and JS pages and no build step.
 
 ## Project layout
 
