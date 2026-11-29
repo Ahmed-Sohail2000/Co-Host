@@ -1,0 +1,85 @@
+{
+  "id": "show_bdda2777",
+  "name": "German Coins Live Show",
+  "createdAt": 1795903729836,
+  "lots": [
+    {
+      "id": "lot_08bef710",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "description": "Commemorative bi-metallic 2 Euro coin from the Bundesländer II series",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark J (Hamburg)",
+      "raw": {
+        "Title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+        "Description": "Commemorative bi-metallic 2 Euro coin from the Bundesländer II series",
+        "Condition": "UNC",
+        "Notes": "Mint mark J (Hamburg)"
+      }
+    },
+    {
+      "id": "lot_1d635c7d",
+      "title": "2007 Germany 2 Euro Treaty of Rome A",
+      "description": "50th Anniversary Treaty of Rome commemorative 2 Euro coin",
+      "category": "Coins",
+      "condition": "XF",
+      "priceFormat": "",
+      "notes": "Mint mark A (Berlin)",
+      "raw": {
+        "Title": "2007 Germany 2 Euro Treaty of Rome A",
+        "Description": "50th Anniversary Treaty of Rome commemorative 2 Euro coin",
+        "Condition": "XF",
+        "Notes": "Mint mark A (Berlin)"
+      }
+    },
+    {
+      "id": "lot_c06f7aac",
+      "title": "1972 Germany 10 Deutsche Mark Munich Olympics D",
+      "description": "625 sterling silver commemorative coin for the 1972 Olympic Games",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark D (Munich) 62.5% silver",
+      "raw": {
+        "Title": "1972 Germany 10 Deutsche Mark Munich Olympics D",
+        "Description": "625 sterling silver commemorative coin for the 1972 Olympic Games",
+        "Condition": "UNC",
+        "Notes": "Mint mark D (Munich) 62.5% silver"
+      }
+    },
+    {
+      "id": "lot_070a054f",
+      "title": "2024 Germany 2 Euro Mecklenburg-Vorpommern Königsstuhl F",
+      "description": "Chalk cliffs of Rügen commemorative 2 Euro coin",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark F (Stuttgart)",
+      "raw": {
+        "Title": "2024 Germany 2 Euro Mecklenburg-Vorpommern Königsstuhl F",
+        "Description": "Chalk cliffs of Rügen commemorative 2 Euro coin",
+        "Condition": "UNC",
+        "Notes": "Mint mark F (Stuttgart)"
+      }
+    },
+    {
+      "id": "lot_b76aef76",
+      "title": "1990 Germany 5 Deutsche Mark Silver Commemorative G",
+      "description": "German unification era coin struck in Karlsruhe",
+      "category": "Coins",
+      "condition": "AU",
+      "priceFormat": "",
+      "notes": "Mint mark G (Karlsruhe)",
+      "raw": {
+        "Title": "1990 Germany 5 Deutsche Mark Silver Commemorative G",
+        "Description": "German unification era coin struck in Karlsruhe",
+        "Condition": "AU",
+        "Notes": "Mint mark G (Karlsruhe)"
+      }
+    }
+  ],
+  "factsByLot": {},
+  "cards": {},
+  "cardByLot": {}
+}

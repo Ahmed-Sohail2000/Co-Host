@@ -690,10 +690,14 @@ function getLanIp() {
   return "localhost";
 }
 
-app.listen(PORT, "0.0.0.0", () => {
-  const ip = getLanIp();
-  console.log(`\n  Co-host running:`);
-  console.log(`  Console : http://localhost:${PORT}/`);
-  console.log(`  Overlay : http://localhost:${PORT}/overlay`);
-  console.log(`  Remote  : http://${ip}:${PORT}/remote\n`);
-});
+export { app };
+
+if (process.env.COHOST_NO_LISTEN !== "1") {
+  app.listen(PORT, "0.0.0.0", () => {
+    const ip = getLanIp();
+    console.log(`\n  Co-host running:`);
+    console.log(`  Console : http://localhost:${PORT}/`);
+    console.log(`  Overlay : http://localhost:${PORT}/overlay`);
+    console.log(`  Remote  : http://${ip}:${PORT}/remote\n`);
+  });
+}

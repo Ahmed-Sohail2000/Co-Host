@@ -1,0 +1,25 @@
+{
+  "id": "show_1503230a",
+  "name": "Smoke Test Show",
+  "createdAt": 1795893229680,
+  "lots": [
+    {
+      "id": "lot_7b8a94b7",
+      "title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+      "description": "Commemorative bi-metallic 2 Euro coin struck in Hamburg",
+      "category": "Coins",
+      "condition": "UNC",
+      "priceFormat": "",
+      "notes": "Mint mark J",
+      "raw": {
+        "Title": "2023 Germany 2 Euro Elbphilharmonie Hamburg J",
+        "Description": "Commemorative bi-metallic 2 Euro coin struck in Hamburg",
+        "Condition": "UNC",
+        "Notes": "Mint mark J"
+      }
+    }
+  ],
+  "factsByLot": {},
+  "cards": {},
+  "cardByLot": {}
+}

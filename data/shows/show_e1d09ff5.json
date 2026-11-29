@@ -1,0 +1,115 @@
+{
+  "id": "show_e1d09ff5",
+  "name": "Whatnot Multi-Category Demo",
+  "createdAt": 1795912721322,
+  "lots": [
+    {
+      "id": "prod_25442f1c",
+      "title": "1999 German Pokemon Glurak (Charizard) 1st Edition Holo 4/102 - CGC Pristine 10",
+      "description": "Base Set 1st Edition German Holo Charizard (Glurak) #4/102, Illus. Mitsuhiro Arita, graded CGC Pristine 10 (Gold Label, Cert #4251983001).",
+      "category": "Trading Card Games",
+      "condition": "Graded - CGC 10",
+      "priceFormat": "1",
+      "notes": "PKM-GLURAK-1ED-CGC10",
+      "raw": {
+        "Category": "Trading Card Games",
+        "Sub Category": "Pokemon Cards",
+        "Title": "1999 German Pokemon Glurak (Charizard) 1st Edition Holo 4/102 - CGC Pristine 10",
+        "Description": "Base Set 1st Edition German Holo Charizard (Glurak) #4/102, Illus. Mitsuhiro Arita, graded CGC Pristine 10 (Gold Label, Cert #4251983001).",
+        "Quantity": "1",
+        "Type": "Auction",
+        "Price": "1",
+        "Shipping Profile": "0-1 oz",
+        "Condition": "Graded - CGC 10",
+        "SKU": "PKM-GLURAK-1ED-CGC10"
+      }
+    },
+    {
+      "id": "prod_effc8256",
+      "title": "Jacquemus + Nike France Pre-Match Jersey (Blue Nike Stripe)",
+      "description": "Limited Jacquemus x Nike collaboration training jersey for the French National Team (FFF). Blue pinstripe design with embroidered rooster crest and tricolore Jacquemus badge. Size L.",
+      "category": "Men's Fashion",
+      "condition": "New with tags",
+      "priceFormat": "70",
+      "notes": "JACQ-NIKE-FR-L",
+      "raw": {
+        "Category": "Men's Fashion",
+        "Sub Category": "Streetwear",
+        "Title": "Jacquemus + Nike France Pre-Match Jersey (Blue Nike Stripe)",
+        "Description": "Limited Jacquemus x Nike collaboration training jersey for the French National Team (FFF). Blue pinstripe design with embroidered rooster crest and tricolore Jacquemus badge. Size L.",
+        "Quantity": "1",
+        "Type": "Auction",
+        "Price": "70",
+        "Shipping Profile": "8-12 oz",
+        "Condition": "New with tags",
+        "SKU": "JACQ-NIKE-FR-L"
+      }
+    },
+    {
+      "id": "prod_46d5cb3c",
+      "title": "Ninja CREAMi Scoop & Swirl 13-in-1 Soft Serve & Ice Cream Maker (NC702EU)",
+      "description": "New generation Ninja CREAMi Scoop & Swirl (Model NC702EU) with Soft Serve Creamify technology, 13 one-touch programs, CreamiFit high-protein mode (<150 kcal), 2x 470ml Swirl tubs and Mix-In tool.",
+      "category": "Home & Garden",
+      "condition": "New in box",
+      "priceFormat": "299",
+      "notes": "NINJA-NC702EU",
+      "raw": {
+        "Category": "Home & Garden",
+        "Sub Category": "Kitchen Appliances",
+        "Title": "Ninja CREAMi Scoop & Swirl 13-in-1 Soft Serve & Ice Cream Maker (NC702EU)",
+        "Description": "New generation Ninja CREAMi Scoop & Swirl (Model NC702EU) with Soft Serve Creamify technology, 13 one-touch programs, CreamiFit high-protein mode (<150 kcal), 2x 470ml Swirl tubs and Mix-In tool.",
+        "Quantity": "1",
+        "Type": "Buy it Now",
+        "Price": "299",
+        "Shipping Profile": "5-10 lbs",
+        "Condition": "New in box",
+        "SKU": "NINJA-NC702EU"
+      }
+    },
+    {
+      "id": "prod_fd237170",
+      "title": "Crocs Classic Clog Lightning McQueen (Disney Pixar Cars)",
+      "description": "Iconic red Lightning McQueen #95 Rust-eze Classic Clog with light-up LED headlights and taillights. Authentic, new and verified.",
+      "category": "Sneakers & Streetwear",
+      "condition": "New with box",
+      "priceFormat": "97",
+      "notes": "CROCS-LMQ-95",
+      "raw": {
+        "Category": "Sneakers & Streetwear",
+        "Sub Category": "Sneakers",
+        "Title": "Crocs Classic Clog Lightning McQueen (Disney Pixar Cars)",
+        "Description": "Iconic red Lightning McQueen #95 Rust-eze Classic Clog with light-up LED headlights and taillights. Authentic, new and verified.",
+        "Quantity": "1",
+        "Type": "Auction",
+        "Price": "97",
+        "Shipping Profile": "1-2 lbs",
+        "Condition": "New with box",
+        "SKU": "CROCS-LMQ-95"
+      }
+    },
+    {
+      "id": "prod_073c17e1",
+      "title": "Ring Outdoor Camera 2K (Newest Gen - Battery",
+      "description": "Black)",
+      "category": "Electronics",
+      "condition": "1-2 lbs",
+      "priceFormat": "Buy it Now",
+      "notes": "New in box",
+      "raw": {
+        "Category": "Electronics",
+        "Sub Category": "Smart Home",
+        "Title": "Ring Outdoor Camera 2K (Newest Gen - Battery",
+        "Description": "Black)",
+        "Quantity": "Ring Aussenkamera 2K (newest generation) with 2K HD video, quick-release rechargeable battery, two-way talk, and weather-resistant black housing.",
+        "Type": "1",
+        "Price": "Buy it Now",
+        "Shipping Profile": "50",
+        "Condition": "1-2 lbs",
+        "SKU": "New in box"
+      }
+    }
+  ],
+  "factsByLot": {},
+  "cards": {},
+  "cardByLot": {}
+}
