@@ -13,7 +13,9 @@ We scanned this repository with [Aikido](https://www.aikido.dev) on Sun 29 Nov 2
 | 5 | raw-body 2.5.3 in `archive/` and `archive/ai-studio-app/` | Override to raw-body 4.0.0 (archived code, never run) | Fixed in #16 and #22 |
 | 6 | raw-body 3.0.2 in the main app | Not applied: raw-body 4 breaks body-parser 2.4 (`getBody is not a function`, every JSON POST fails). Not exploitable here: the CVE needs an invalid `limit`, and ours is the constant `"12mb"`. Waiting for a body-parser release that supports raw-body 4. | Accepted risk (Aikido PRs #15, #21 closed) |
 
-Add a screenshot of the scan before and after the fixes to `docs/screenshots/`.
+![Aikido dashboard after the fixes](docs/screenshots/07-aikido-dashboard.png)
+
+Aikido dashboard on 29 Nov 2026, after the fixes: 4 grouped issues left, none critical or high; 12 solved and 17 auto-ignored in the last 7 days.
 
 ## Hardening already in the code
 
