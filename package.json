@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch server.mjs",
     "start": "node server.mjs",
-    "spike": "node scripts/phase0-spike.mjs"
+    "spike": "node scripts/phase0-spike.mjs",
+    "check:keys": "node scripts/check-keys.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
