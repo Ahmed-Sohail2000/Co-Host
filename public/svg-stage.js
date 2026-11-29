@@ -1,4 +1,5 @@
 // Shared inline SVG renderer, lossless viewBox macro-zoom, and semantic vector highlighter.
+import DOMPurify from "dompurify";
 
 const svgCache = new Map();
 const animTimers = new WeakMap();
@@ -77,7 +78,7 @@ export async function renderSvgInto(container, svgUrl) {
     svgCache.set(svgUrl, raw);
   }
 
-  container.innerHTML = raw;
+  container.innerHTML = DOMPurify.sanitize(raw, { USE_PROFILES: { svg: true, svgFilters: true } });
   container.dataset.svgUrl = svgUrl;
   svgEl = container.querySelector("svg");
   if (svgEl) {
