@@ -1,4 +1,5 @@
 // Shared inline SVG renderer, lossless viewBox macro-zoom, and semantic vector highlighter.
+import DOMPurify from "/vendor/dompurify/purify.es.mjs";
 
 const svgCache = new Map();
 const animTimers = new WeakMap();
@@ -96,7 +97,8 @@ export async function renderSvgInto(container, svgUrl) {
     svgCache.set(svgUrl, raw);
   }
 
-  container.innerHTML = raw;
+  // Aikido SAST: never insert untrusted markup unsanitised (SVG profile keeps <text>, paths and filters)
+  container.innerHTML = DOMPurify.sanitize(raw, { USE_PROFILES: { svg: true, svgFilters: true } });
   container.dataset.svgUrl = svgUrl;
   svgEl = container.querySelector("svg");
   if (svgEl) {
