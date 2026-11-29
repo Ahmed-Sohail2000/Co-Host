@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Co-host — OBS Overlay</title>
-  <link rel="stylesheet" href="/overlay.css" />
+  <link rel="stylesheet" href="/overlay.css?v=9" />
 </head>
 <body>
   <section id="card" class="overlay-card" aria-live="polite">
@@ -16,9 +16,8 @@
       </div>
     </header>
     <div id="stage" class="overlay-stage"></div>
+    <div id="specStrip" class="spec-strip" hidden style="display:none"></div>
   </section>
-
-  <div id="specStrip" class="spec-strip" hidden></div>
 
   <aside id="captionBar" class="overlay-caption">
     <span id="captionPill" class="caption-pill" hidden></span>
@@ -26,7 +25,7 @@
   </aside>
 
   <script type="module">
-    import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js";
+    import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js?v=6";
 
     const params = new URLSearchParams(location.search);
     const isPreview = params.get("preview") === "1";
@@ -79,29 +78,50 @@
     }
 
     function renderSpecStrip(spec) {
-      if (!spec) { specEl.hidden = true; specEl.innerHTML = ""; return; }
-      const pills = [];
-      if (spec.state) pills.push(`<span class="spec-pill ${spec.state === "New" ? "good" : ""}">${spec.state}</span>`);
-      if (spec.grade) pills.push(`<span class="spec-pill">${spec.grade}</span>`);
-      if (spec.packaging) pills.push(`<span class="spec-pill">${spec.packaging}</span>`);
-      for (const f of spec.flaws || []) {
-        const cls = /clean/i.test(f) ? "good" : "flaw";
-        pills.push(`<span class="spec-pill ${cls}">${cls === "flaw" ? "⚠ " : ""}${f}</span>`);
+      if (!spec) {
+        specEl.hidden = true;
+        specEl.style.display = "none";
+        specEl.innerHTML = "";
+        return;
       }
-      if (spec.flawNote) pills.push(`<span class="spec-pill warn">${spec.flawNote}</span>`);
-      if (!pills.length) { specEl.hidden = true; specEl.innerHTML = ""; return; }
+      const pills = [];
+      if (spec.state) {
+        pills.push(`<div class="spec-pill ${spec.state === "New" ? "good" : "warn"}"><span class="spec-k">STATE</span><span>${spec.state}</span></div>`);
+      }
+      if (spec.grade) {
+        pills.push(`<div class="spec-pill accent"><span class="spec-k">GRADE</span><span>${spec.grade}</span></div>`);
+      }
+      if (spec.packaging) {
+        pills.push(`<div class="spec-pill"><span class="spec-k">BOX</span><span>${spec.packaging}</span></div>`);
+      }
+      for (const f of spec.flaws || []) {
+        const isClean = /clean/i.test(f);
+        pills.push(`<div class="spec-pill ${isClean ? "good" : "flaw"}"><span class="spec-k">${isClean ? "CHECK" : "⚠ FLAW"}</span><span>${f}</span></div>`);
+      }
+      if (spec.flawNote) {
+        pills.push(`<div class="spec-pill warn"><span class="spec-k">NOTE</span><span>${spec.flawNote}</span></div>`);
+      }
+      if (!pills.length) {
+        specEl.hidden = true;
+        specEl.style.display = "none";
+        specEl.innerHTML = "";
+        return;
+      }
       specEl.innerHTML = pills.join("");
       specEl.hidden = false;
+      specEl.style.display = "flex";
     }
 
     async function applyState(state) {
       const onAir = state?.onAir || null;
       const cfg = state?.overlayConfig || { x: 64, y: 6, scale: 100, sticker: false, zoom: true, explode: 0, assembleSeq: 0, photoBlend: 0 };
 
-      // Free position & size — exact 1:1 vw/vh math matching the Console 16:9 Live monitor!
+      // Free position & size — exact 1:1 vw/vh math matching the Console 9:16 Live monitor!
+      const wVw = 28 * ((cfg.scale ?? 100) / 100);
       cardEl.style.left = `${cfg.x ?? 60}vw`;
       cardEl.style.top = `${cfg.y ?? 6}vh`;
-      cardEl.style.width = `${(28 * ((cfg.scale ?? 100) / 100)).toFixed(2)}vw`;
+      cardEl.style.width = `${wVw.toFixed(2)}vw`;
+      specEl.classList.toggle("spec-inside", (cfg.x ?? 60) + wVw > 74);
       document.body.classList.toggle("layout-sticker", Boolean(cfg.sticker));
 
       renderSpecStrip(onAir ? onAir.spec || null : null);
@@ -117,8 +137,10 @@
       titleEl.textContent = onAir.title || "Co-host Card";
       illusEl.hidden = !(onAir.isIllustration || (onAir.photoUrl && (cfg.photoBlend || 0) > 0));
 
-      const isNewCard = onAir.cardId !== lastCardId;
       const svgKey = JSON.stringify({ svgUrl: onAir.svgUrl, highlight: onAir.highlight, flawParts: onAir.flawParts, zoom: cfg.zoom });
+      const shouldAssemble = Boolean(cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq);
+      if (shouldAssemble) lastAssembleSeq = cfg.assembleSeq;
+
       if (svgKey !== lastSvgKey) {
         lastSvgKey = svgKey;
         lastCardId = onAir.cardId;
@@ -133,9 +155,8 @@
           highlightLabel(stageEl, onAir.highlight || null, { zoom: cfg.zoom !== false });
           applyFlawParts(stageEl, onAir.flawParts || []);
           applyPhotoBlend(stageEl, onAir.photoUrl || null, cfg.photoBlend || 0);
-          // Reliable 60ms delay after OBS paints the newly visible SVG so Iron Man assembly plays 100% of the time!
-          if (isNewCard && !onAir.highlight) {
-            setTimeout(() => playIronManAssemble(stageEl), 60);
+          if (shouldAssemble && !onAir.highlight) {
+            setTimeout(() => playIronManAssemble(stageEl), 120);
           }
         } catch (err) {
           console.error("Overlay render error:", err);
@@ -143,15 +164,9 @@
       } else {
         cardEl.classList.add("visible");
         applyPhotoBlend(stageEl, onAir.photoUrl || null, cfg.photoBlend || 0);
-        if (cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq) {
-          lastAssembleSeq = cfg.assembleSeq;
+        if (shouldAssemble) {
           playIronManAssemble(stageEl);
         }
-      }
-
-      if (cfg.assembleSeq && cfg.assembleSeq !== lastAssembleSeq) {
-        lastAssembleSeq = cfg.assembleSeq;
-        requestAnimationFrame(() => playIronManAssemble(stageEl));
       }
 
       if (onAir.caption || onAir.highlight) {

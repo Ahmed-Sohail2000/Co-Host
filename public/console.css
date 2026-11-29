@@ -144,11 +144,12 @@ textarea { resize: vertical; min-height: 76px; }
 .live-grid { display: grid; grid-template-columns: 230px 1.65fr 295px; gap: 16px; align-items: start; }
 .stage-preview {
   position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 12px;
+  width: min(100%, 320px);
+  margin: 0 auto;
+  aspect-ratio: 9 / 16;
+  border-radius: 16px;
   overflow: hidden;
-  border: 2px solid #1D1C18;
+  border: 2.5px solid #1D1C18;
   background:
     linear-gradient(45deg, #6A6963 25%, transparent 25%),
     linear-gradient(-45deg, #6A6963 25%, transparent 25%),
@@ -196,6 +197,55 @@ textarea { resize: vertical; min-height: 76px; }
 .obs-resize-handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
 .obs-resize-handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .stage-canvas { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.obs-spec-proxy {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 8%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  pointer-events: none;
+  z-index: 6;
+}
+.obs-spec-proxy.spec-inside {
+  left: auto;
+  right: 6px;
+  top: 6px;
+  align-items: flex-end;
+}
+.obs-spec-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 78px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1.5px solid var(--ink);
+  border-bottom: 3px solid var(--ink);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+}
+.obs-spec-k {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.obs-spec-pill.good { background: var(--green); border-color: var(--green-dark); border-bottom-color: var(--green-dark); color: #fff; }
+.obs-spec-pill.good .obs-spec-k { color: rgba(255, 255, 255, 0.84); }
+.obs-spec-pill.accent { background: var(--violet); border-color: var(--violet-dark); border-bottom-color: var(--violet-dark); color: #fff; }
+.obs-spec-pill.accent .obs-spec-k { color: rgba(255, 255, 255, 0.84); }
+.obs-spec-pill.warn { background: var(--yellow); border-color: var(--yellow-dark); border-bottom-color: var(--yellow-dark); color: var(--ink); }
+.obs-spec-pill.warn .obs-spec-k { color: #5F4A00; }
+.obs-spec-pill.flaw { background: var(--red); border-color: var(--red-dark); border-bottom-color: var(--red-dark); color: #fff; }
+.obs-spec-pill.flaw .obs-spec-k { color: var(--yellow); }
 .obs-caption-proxy {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
   max-width: 90%; padding: 5px 12px; border-radius: 8px;

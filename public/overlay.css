@@ -60,28 +60,6 @@ body.preview-mode .overlay-card:active {
   transform: translateY(0) scale(1);
 }
 
-/* Tight Card Mode (/overlay?mode=card) — fills the entire OBS Browser Source box (e.g. 600x660) with zero wasted frame! */
-body.card-mode .overlay-card {
-  position: fixed;
-  inset: 8px !important;
-  width: auto !important;
-  max-width: none !important;
-  display: flex;
-  flex-direction: column;
-}
-body.card-mode .overlay-stage {
-  flex: 1;
-  height: auto;
-}
-body.card-mode .overlay-caption {
-  bottom: 14px;
-  max-width: calc(100vw - 28px);
-  padding: 8px 14px;
-}
-body.card-mode .caption-text {
-  font-size: 15px;
-}
-
 /* Floating transparent vector sticker mode (no box chrome — pure vector over video!) */
 body.layout-sticker .overlay-card {
   background: transparent;
@@ -135,38 +113,76 @@ body.layout-sticker .overlay-stage {
 .badge-live { background: #D9363E; color: #fff; }
 .badge-illus { background: #FFD23F; color: #1D1C18; }
 
-/* Broadcast HUD floating spec pills (sleek glassmorphic dock, never a clunky top bar!) */
+/* Vertical stacked PostHog / tool-style Condition HUD badges on the right side of the product */
 .spec-strip {
-  position: fixed;
-  left: 50%;
-  bottom: 108px;
-  transform: translateX(-50%);
+  position: absolute;
+  left: calc(100% + 14px);
+  top: 8%;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  padding: 6px 12px;
-  background: rgba(29, 28, 24, 0.78);
-  backdrop-filter: blur(10px);
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   pointer-events: none;
-  z-index: 4;
+  z-index: 6;
+}
+.spec-strip.spec-inside {
+  left: auto;
+  right: 12px;
+  top: 12px;
+  align-items: flex-end;
 }
 .spec-pill {
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #F3F2EC;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 152px;
+  padding: 8px 15px;
+  border-radius: 10px;
+  background: #FAF9F5;
+  border: 2px solid #1D1C18;
+  border-bottom: 5px solid #1D1C18;
+  color: #1D1C18;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.18;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
 }
-.spec-pill.good { background: rgba(30, 142, 90, 0.9); border-color: #4AD692; color: #fff; }
-.spec-pill.warn { background: #FFD23F; border-color: #FFD23F; color: #1D1C18; }
-.spec-pill.flaw { background: #D9363E; border-color: #FF6B72; color: #fff; }
+.spec-k {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #5F5D55;
+}
+.spec-pill.good {
+  background: #1E8E5A;
+  border-color: #14633E;
+  border-bottom-color: #14633E;
+  color: #FFFFFF;
+}
+.spec-pill.good .spec-k { color: rgba(255, 255, 255, 0.84); }
+.spec-pill.accent {
+  background: #6C55F5;
+  border-color: #4A36C9;
+  border-bottom-color: #4A36C9;
+  color: #FFFFFF;
+}
+.spec-pill.accent .spec-k { color: rgba(255, 255, 255, 0.84); }
+.spec-pill.warn {
+  background: #FFD23F;
+  border-color: #C79E16;
+  border-bottom-color: #C79E16;
+  color: #1D1C18;
+}
+.spec-pill.warn .spec-k { color: #5F4A00; }
+.spec-pill.flaw {
+  background: #D9363E;
+  border-color: #9E1E25;
+  border-bottom-color: #9E1E25;
+  color: #FFFFFF;
+}
+.spec-pill.flaw .spec-k { color: #FFD23F; }
 
 .overlay-stage {
   position: relative;

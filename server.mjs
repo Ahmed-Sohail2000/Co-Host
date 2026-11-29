@@ -36,7 +36,13 @@ const PUBLIC_DIR = path.join(getRootDir(), "public");
 const SAMPLES_DIR = path.join(getRootDir(), "samples");
 
 app.use(express.json({ limit: "12mb" }));
-app.use(express.static(PUBLIC_DIR));
+app.use((req, res, next) => {
+  if (req.path === "/" || req.path === "/overlay" || req.path === "/remote" || /\.(html|css|js)$/i.test(req.path)) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  }
+  next();
+});
+app.use(express.static(PUBLIC_DIR, { etag: false, lastModified: false }));
 app.use("/samples", express.static(SAMPLES_DIR));
 
 // Favicon (eliminates 404 console noise)
@@ -546,7 +552,7 @@ app.post("/api/overlay/config", (req, res) => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v)));
   if (Number.isFinite(Number(b.x))) state.overlayConfig.x = clamp(b.x, 0, 88);
   if (Number.isFinite(Number(b.y))) state.overlayConfig.y = clamp(b.y, 0, 85);
-  if (Number.isFinite(Number(b.scale))) state.overlayConfig.scale = clamp(b.scale, 45, 160);
+  if (Number.isFinite(Number(b.scale))) state.overlayConfig.scale = clamp(b.scale, 35, 340);
   if (typeof b.sticker === "boolean") state.overlayConfig.sticker = b.sticker;
   if (typeof b.zoom === "boolean") state.overlayConfig.zoom = b.zoom;
   if (Number.isFinite(Number(b.explode))) state.overlayConfig.explode = clamp(b.explode, 0, 100);
@@ -632,6 +638,10 @@ app.post("/api/air", (req, res) => {
     labels: card?.labels || (sameCard ? state.onAir?.labels : []) || [],
     flawParts: Array.isArray(body.flawParts) ? body.flawParts : sameCard ? state.onAir?.flawParts || [] : [],
   };
+  // Automatically trigger Iron Man Assemble on every new card reveal using the exact same proven assembleSeq path!
+  if (!sameCard && !body.highlight) {
+    state.overlayConfig.assembleSeq = (state.overlayConfig.assembleSeq || 0) + 1;
+  }
   recordEvent({
     kind: body.highlight ? "highlight" : "show_card",
     product_id: body.cardId,
