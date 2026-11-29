@@ -51,6 +51,28 @@ function animateViewBox(svg, target, duration = 380) {
 }
 
 /**
+ * Parses SVG markup with DOMParser and removes anything executable or external
+ * (script, foreignObject, iframe/object/embed, on* handlers, javascript:/http(s) links).
+ * @param {string} raw
+ * @returns {SVGSVGElement|null}
+ */
+export function sanitizeSvgElement(raw) {
+  const doc = new DOMParser().parseFromString(String(raw || ""), "image/svg+xml");
+  const svg = doc.documentElement;
+  if (!svg || svg.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) return null;
+  svg.querySelectorAll("script, foreignObject, iframe, object, embed").forEach((n) => n.remove());
+  for (const el of [svg, ...svg.querySelectorAll("*")]) {
+    for (const attr of [...el.attributes]) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim().toLowerCase();
+      if (name.startsWith("on")) el.removeAttribute(attr.name);
+      else if ((name === "href" || name === "xlink:href") && /^(javascript:|data:text\/html|https?:)/.test(val)) el.removeAttribute(attr.name);
+    }
+  }
+  return svg;
+}
+
+/**
  * Fetches an SVG from url (with cache-busting support via ?v=...) and renders it inline.
  * @param {HTMLElement} container
  * @param {string} svgUrl
@@ -58,7 +80,7 @@ function animateViewBox(svg, target, duration = 380) {
  */
 export async function renderSvgInto(container, svgUrl) {
   if (!svgUrl) {
-    container.innerHTML = "";
+    container.replaceChildren();
     delete container.dataset.svgUrl;
     return null;
   }
@@ -77,7 +99,9 @@ export async function renderSvgInto(container, svgUrl) {
     svgCache.set(svgUrl, raw);
   }
 
-  container.innerHTML = raw;
+  container.replaceChildren();
+  const safe = sanitizeSvgElement(raw);
+  if (safe) container.appendChild(document.importNode(safe, true));
   container.dataset.svgUrl = svgUrl;
   svgEl = container.querySelector("svg");
   if (svgEl) {

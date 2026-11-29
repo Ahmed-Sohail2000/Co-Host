@@ -78,17 +78,19 @@
       });
     }
 
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
     function renderSpecStrip(spec) {
       if (!spec) { specEl.hidden = true; specEl.innerHTML = ""; return; }
       const pills = [];
-      if (spec.state) pills.push(`<span class="spec-pill ${spec.state === "New" ? "good" : ""}">${spec.state}</span>`);
-      if (spec.grade) pills.push(`<span class="spec-pill">${spec.grade}</span>`);
-      if (spec.packaging) pills.push(`<span class="spec-pill">${spec.packaging}</span>`);
+      if (spec.state) pills.push(`<span class="spec-pill ${spec.state === "New" ? "good" : ""}">${esc(spec.state)}</span>`);
+      if (spec.grade) pills.push(`<span class="spec-pill">${esc(spec.grade)}</span>`);
+      if (spec.packaging) pills.push(`<span class="spec-pill">${esc(spec.packaging)}</span>`);
       for (const f of spec.flaws || []) {
         const cls = /clean/i.test(f) ? "good" : "flaw";
-        pills.push(`<span class="spec-pill ${cls}">${cls === "flaw" ? "⚠ " : ""}${f}</span>`);
+        pills.push(`<span class="spec-pill ${cls}">${cls === "flaw" ? "⚠ " : ""}${esc(f)}</span>`);
       }
-      if (spec.flawNote) pills.push(`<span class="spec-pill warn">${spec.flawNote}</span>`);
+      if (spec.flawNote) pills.push(`<span class="spec-pill warn">${esc(spec.flawNote)}</span>`);
       if (!pills.length) { specEl.hidden = true; specEl.innerHTML = ""; return; }
       specEl.innerHTML = pills.join("");
       specEl.hidden = false;

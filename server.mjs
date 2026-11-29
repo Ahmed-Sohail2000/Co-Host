@@ -26,6 +26,8 @@ import { ensureSeedLibrary } from "./src/librarySeed.mjs";
 import { isGradiumConfigured, transcribeGradiumAudio } from "./src/gradium.mjs";
 import { checkClickHouseHealth, getAnalyticsSummary, recordEvent } from "./src/clickhouse.mjs";
 import { identifySnappedProduct, verifyPhotoMatchesProduct } from "./src/llm.mjs";
+import { getRemoteKey, isLoopback, requireRemoteKey, securityHeaders } from "./src/security.mjs";
+import QRCode from "qrcode";
 
 loadEnv();
 ensureSeedLibrary();
@@ -35,7 +37,10 @@ const PORT = Number(process.env.PORT || 3013);
 const PUBLIC_DIR = path.join(getRootDir(), "public");
 const SAMPLES_DIR = path.join(getRootDir(), "samples");
 
+app.disable("x-powered-by");
+app.use(securityHeaders);
 app.use(express.json({ limit: "12mb" }));
+app.use("/api", requireRemoteKey);
 app.use(express.static(PUBLIC_DIR));
 app.use("/samples", express.static(SAMPLES_DIR));
 
@@ -61,13 +66,23 @@ app.get("/api/events", (req, res) => addSseClient(res));
 app.get("/api/state", (_req, res) => res.json(getSnapshot()));
 
 // Health & LAN IP (for QR / phone remote + all 5 partner tech statuses)
-app.get("/api/health", async (_req, res) => {
+// QR code for the phone remote, generated locally (the URL holds the remote key, so it never goes to a third-party QR service)
+app.get("/api/remote-qr.svg", async (req, res) => {
+  if (!isLoopback(req)) return res.status(403).end();
+  const target = String(req.query.url || "").slice(0, 300);
+  if (!/^https?:\/\//i.test(target)) return res.status(400).end();
+  const svg = await QRCode.toString(target, { type: "svg", margin: 1, width: 140 });
+  res.type("image/svg+xml").send(svg);
+});
+
+app.get("/api/health", async (req, res) => {
   const [f13, ch] = await Promise.all([checkEspressoKey(), checkClickHouseHealth()]);
   res.json({
     ok: true,
     port: PORT,
     lanIp: getLanIp(),
-    remoteUrl: `http://${getLanIp()}:${PORT}/remote`,
+    remoteUrl: isLoopback(req) ? `http://${getLanIp()}:${PORT}/remote?k=${getRemoteKey()}` : null,
+    remoteKey: isLoopback(req) ? getRemoteKey() : undefined,
     overlayUrl: `http://localhost:${PORT}/overlay`,
     keys: {
       espresso: f13.ok,

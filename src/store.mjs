@@ -1,3 +1,4 @@
+import { sanitizeSvg } from "./security.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -220,7 +221,7 @@ export function removeOverlay(cardId) {
  * @returns {string}
  */
 export function saveCardSvg(cardId, svg) {
-  writeFileSync(path.join(CARDS_DIR, `${cardId}.svg`), svg, "utf8");
+  writeFileSync(path.join(CARDS_DIR, `${cardId}.svg`), sanitizeSvg(svg), "utf8");
   return `/cards/${cardId}.svg?v=${Date.now()}`;
 }
 
