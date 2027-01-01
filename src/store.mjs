@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import crypto from "node:crypto";
 import { getRootDir } from "./env.mjs";
+import { getAssetVersion } from "./assetVersion.mjs";
 
 const DATA_DIR = process.env.COHOST_DATA_DIR
   ? path.resolve(process.env.COHOST_DATA_DIR)
@@ -262,6 +263,7 @@ export function getCardAssetPath(filename) {
  */
 export function getSnapshot() {
   return {
+    assetVersion: getAssetVersion(),
     currentShowId: state.currentShowId,
     currentLotId: state.currentLotId,
     onAir: state.onAir,

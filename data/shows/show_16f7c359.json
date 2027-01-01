@@ -24,7 +24,7 @@
         "SKU": "PKM-GLURAK-1ED-CGC10"
       },
       "spec": {
-        "state": "",
+        "state": "Used",
         "grade": "",
         "packaging": "",
         "flaws": [],
@@ -54,10 +54,8 @@
       "spec": {
         "state": "Refurbished",
         "grade": "Like New",
-        "packaging": "Original Box",
-        "flaws": [
-          "Clean ✓"
-        ],
+        "packaging": "No Box",
+        "flaws": [],
         "flawNote": ""
       }
     },
@@ -493,23 +491,29 @@
       "language": "en",
       "photoRequested": true,
       "usedInputImage": false,
-      "svgPath": "/cards/card_79ff9bef.svg?v=1795945417566",
-      "photoPath": "/cards/card_79ff9bef.png?v=1795945417572",
+      "svgPath": "/cards/card_79ff9bef.svg?v=1795971558569",
+      "photoPath": "/cards/card_79ff9bef.png?v=1795971558571",
       "labels": [
         "jersey body",
-        "pinstripe",
-        "sleeve cuff",
-        "collar trim",
         "collar",
-        "collar tag"
+        "sleeve cuff",
+        "interior",
+        "pinstripe"
       ],
       "factLabelMap": {
         "2": "pinstripe"
       },
       "status": "ready",
       "approved": false,
-      "drawMs": 20780,
-      "error": null
+      "drawMs": 16399,
+      "error": null,
+      "keyLabels": [
+        "jersey body",
+        "collar",
+        "sleeve cuff",
+        "interior",
+        "pinstripe"
+      ]
     },
     "card_34b65e07": {
       "id": "card_34b65e07",

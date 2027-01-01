@@ -1,4 +1,4 @@
-import { renderSvgInto, highlightLabel, decorateAllLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js";
+import { renderSvgInto, highlightLabel, decorateAllLabels, filterVisibleLabels, applyFlawParts, applyExplode, playIronManAssemble, applyPhotoBlend } from "/svg-stage.js?v=9";
 
 const DEMO_CSV = [
   "Category,Sub Category,Title,Description,Quantity,Type,Price,Shipping Profile,Condition,SKU",
@@ -740,7 +740,7 @@ async function renderLive() {
     proxy.style.left = `${cfg.x ?? 60}%`;
     proxy.style.top = `${cfg.y ?? 6}%`;
     proxy.style.width = `${wPct.toFixed(1)}%`;
-    $("obsSpecProxy")?.classList.toggle("spec-inside", (cfg.x ?? 60) + wPct > 74);
+    $("obsSpecProxy")?.classList.toggle("spec-inside", (cfg.x ?? 60) + wPct > 62);
   }
   proxy.classList.toggle("sticker", Boolean(cfg.sticker));
 
@@ -751,7 +751,10 @@ async function renderLive() {
     await renderSvgInto(stage, onAir.svgUrl);
     requestAnimationFrame(() => {
       const svg = stage.querySelector("svg");
-      if (svg) decorateAllLabels(svg);
+      if (svg) {
+        decorateAllLabels(svg);
+        filterVisibleLabels(svg, onAir.visibleLabels || null, [onAir.highlight, ...(onAir.flawParts || [])].filter(Boolean));
+      }
       highlightLabel(stage, onAir.highlight || null, { zoom: cfg.zoom !== false });
       applyFlawParts(stage, onAir.flawParts || []);
       applyPhotoBlend(stage, onAir.photoUrl || null, cfg.photoBlend || 0);
@@ -768,8 +771,8 @@ async function renderLive() {
     renderObsSpecProxy(null);
   }
 
-  // Dynamic Live Condition Bar — 4 clearly separated rows (State / Grade / Box / Flaws)
-  const liveSpec = onAir?.spec || product?.spec || { state: "", grade: "", packaging: "", flaws: [] };
+  // Dynamic Live Condition Bar — reflects the actual ON AIR card's spec (Ask Co-host OR Run-of-Show)
+  const liveSpec = onAir ? (onAir.spec || { state: "", grade: "", packaging: "", flaws: [] }) : (product?.spec || { state: "", grade: "", packaging: "", flaws: [] });
   const liveCond = $("liveConditionBar");
   const L_STATES = ["New", "Refurbished", "Used"];
   const L_GRADES = ["Mint / Sealed", "Like New", "Excellent", "Good", "Fair"];
@@ -825,9 +828,9 @@ async function renderLive() {
   const hkBox = $("liveHotkeys");
   const isShowingOtherCard = Boolean(onAir && (!card || onAir.cardId !== card.id));
 
-  // If OBS is showing a Library / Ask Co-host card, bind 1-4 directly to THAT on-air card's labels!
-  if (isShowingOtherCard && onAir?.labels?.length) {
-    const topLabels = onAir.labels.slice(0, 4);
+  // If OBS is showing a Library / Ask Co-host card, bind 1-4 directly to THAT on-air card's key visible labels!
+  if (isShowingOtherCard && (onAir?.visibleLabels?.length || onAir?.labels?.length)) {
+    const topLabels = (onAir.visibleLabels?.length ? onAir.visibleLabels : onAir.labels).slice(0, 4);
     hkBox.innerHTML = `
       <span class="pill drawing">OBS: ${escapeHtml(onAir.title.slice(0, 24))}</span>
       ${topLabels
@@ -950,13 +953,31 @@ function renderLiveQueue() {
   $("trayList").querySelectorAll(".tray-show").forEach((b) => {
     const item = filtered.find((t) => t.id === b.dataset.id);
     b.onclick = () => {
-      if (appState?.onAir?.cardId === item.id) api("/api/air", { cardId: null });
-      else api("/api/air", { cardId: item.id, svgUrl: item.svgPath, title: item.title, highlight: null, caption: item.question || "" });
+      b.blur();
+      if (appState?.onAir?.cardId === item.id) {
+        lastAirTarget = { cardId: item.id, svgUrl: item.svgPath, title: item.title, caption: item.question || "", lotId: appState?.currentLotId || null };
+        api("/api/air", { cardId: null });
+      } else {
+        lastAirTarget = { cardId: item.id, svgUrl: item.svgPath, title: item.title, caption: item.question || "", lotId: appState?.currentLotId || null };
+        api("/api/air", { cardId: item.id, svgUrl: item.svgPath, title: item.title, highlight: null, caption: item.question || "" });
+      }
     };
   });
   $("trayList").querySelectorAll(".tray-del").forEach((b) => {
     b.onclick = () => api(`/api/overlays/${b.dataset.id}`, null, "DELETE");
   });
+}
+
+let lastAirTarget = null;
+// Which Run-of-Show product was selected when the current on-air card went up
+let airedOnLotId = null;
+let lastSeenAirCardId = null;
+
+/** Remembers the selected product at the moment a new card goes on air (called on every SSE update). */
+function trackAirContext(st) {
+  const id = st?.onAir?.cardId || null;
+  if (id && id !== lastSeenAirCardId) airedOnLotId = st.currentLotId || null;
+  lastSeenAirCardId = id;
 }
 
 // One-hand German QWERTZ-friendly hotkeys on Live view
@@ -974,24 +995,43 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.key === "ArrowRight") {
     e.preventDefault();
+    lastAirTarget = null;
     return api("/api/next");
   }
   if (e.key === "ArrowLeft") {
     e.preventDefault();
+    lastAirTarget = null;
     return api("/api/prev");
   }
-  if (e.code === "Space" && card?.approved && card.svgPath) {
+  if (e.code === "Space") {
     e.preventDefault();
-    const sameOnAir = appState?.onAir?.cardId === card.id && !appState?.onAir?.highlight;
-    return sameOnAir
-      ? api("/api/air", { cardId: null })
-      : api("/api/air", { cardId: card.id, svgUrl: card.svgPath, title: product.title, highlight: null, caption: "" });
+    e.stopPropagation();
+    if (el && el.tagName === "BUTTON") el.blur();
+    const onAir = appState?.onAir;
+    const lotId = appState?.currentLotId || null;
+    const lotCard = card?.approved && card.svgPath ? card : null;
+    const showLotCard = () => api("/api/air", { cardId: lotCard.id, svgUrl: lotCard.svgPath, title: product.title, highlight: null, caption: "" });
+    if (onAir?.cardId) {
+      // Seller picked another product while a card is on air → switch straight to it
+      if (lotCard && lotCard.id !== onAir.cardId && lotId !== airedOnLotId) return showLotCard();
+      lastAirTarget = { cardId: onAir.cardId, svgUrl: onAir.svgUrl, title: onAir.title, caption: onAir.caption || "", lotId };
+      if (onAir.highlight) {
+        return api("/api/air", { cardId: onAir.cardId, svgUrl: onAir.svgUrl, title: onAir.title, highlight: null, caption: "" });
+      }
+      return api("/api/air", { cardId: null });
+    }
+    // Re-show the card that was just hidden, unless the seller has since picked another product
+    if (lastAirTarget?.cardId && lastAirTarget.svgUrl && (lastAirTarget.lotId === lotId || !lotCard)) {
+      return api("/api/air", { cardId: lastAirTarget.cardId, svgUrl: lastAirTarget.svgUrl, title: lastAirTarget.title, highlight: null, caption: "" });
+    }
+    if (lotCard) return showLotCard();
   }
   if (["1", "2", "3", "4"].includes(e.key)) {
     const onAir = appState?.onAir;
     const isOtherOnAir = Boolean(onAir && (!card || onAir.cardId !== card.id));
-    if (isOtherOnAir && onAir?.labels?.length) {
-      const lbl = onAir.labels[Number(e.key) - 1];
+    const hkLabels = onAir?.visibleLabels?.length ? onAir.visibleLabels : onAir?.labels || [];
+    if (isOtherOnAir && hkLabels.length) {
+      const lbl = hkLabels[Number(e.key) - 1];
       if (lbl) {
         e.preventDefault();
         return api("/api/air", {
@@ -1100,6 +1140,7 @@ function connectSse() {
   const es = new EventSource("/api/events");
   es.onmessage = (e) => {
     appState = JSON.parse(e.data);
+    trackAirContext(appState);
     renderAll();
   };
   es.onerror = () => {

@@ -5,6 +5,39 @@ const RESERVED_KEYS = new Set(["0", "1", "N"]);
 const FALLBACK_KEYS = ["M", "Y", "S", "R", "E", "C", "D"];
 
 /**
+ * Fast Tavily web search for live Ask Co-host (Text, Voice, Snap) to gather
+ * product descriptions/specs AND candidate studio web images before Gemini optimizes the prompt.
+ * @param {string} queryText
+ * @returns {Promise<{ sources: Array<{ title: string, url: string, content: string }>, images: string[] }>}
+ */
+export async function searchLiveQuery(queryText) {
+  const apiKey = process.env.TAVILY_API_KEY;
+  const cleaned = String(queryText || "").trim();
+  if (!apiKey || !cleaned) return { sources: [], images: [] };
+  const client = tavily({ apiKey });
+  try {
+    const res = await client.search(cleaned, {
+      maxResults: 4,
+      searchDepth: "basic",
+      includeImages: true,
+    });
+    const sources = (res.results || []).map((r) => ({
+      title: r.title || r.url,
+      url: r.url,
+      content: String(r.content || "").slice(0, 600),
+    }));
+    const images = (res.images || [])
+      .map((img) => (typeof img === "string" ? img : img?.url))
+      .filter((u) => typeof u === "string" && /^https?:\/\//i.test(u))
+      .slice(0, 4);
+    return { sources, images };
+  } catch (err) {
+    console.warn("Tavily live search failed:", err.message);
+    return { sources: [], images: [] };
+  }
+}
+
+/**
  * Searches the web via Tavily for notable buyer-facing facts AND candidate product images.
  * @param {{ title: string, category?: string, description?: string, notes?: string }} lot
  * @returns {Promise<{ sources: Array<{ title: string, url: string, content: string }>, images: string[] }>}

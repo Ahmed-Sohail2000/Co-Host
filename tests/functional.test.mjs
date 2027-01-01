@@ -122,12 +122,13 @@ test("functional: air/hide, highlight, condition spec, and next/prev product nav
   assert.equal(specRes.data.spec.state, "Used");
   assert.equal(specRes.data.spec.grade, "Excellent");
 
-  // Cycle next and prev product
+  // Cycle next and prev product (relative to whichever lot the saved state starts on)
+  const startLotId = st0.currentLotId || firstLot.id;
   const nextRes = await jsonReq("/api/next", {});
   assert.equal(nextRes.data.ok, true);
-  assert.notEqual(nextRes.data.currentLotId, firstLot.id);
+  assert.notEqual(nextRes.data.currentLotId, startLotId);
   const prevRes = await jsonReq("/api/prev", {});
-  assert.equal(prevRes.data.currentLotId, firstLot.id);
+  assert.equal(prevRes.data.currentLotId, startLotId);
 
   // Hide overlay
   const hideRes = await jsonReq("/api/air", { cardId: null });
